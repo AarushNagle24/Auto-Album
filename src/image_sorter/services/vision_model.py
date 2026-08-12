@@ -33,11 +33,18 @@ class VisionModelService:
 
         try:
             import torch
+            from transformers import PretrainedConfig
             from transformers import AutoModelForCausalLM, AutoProcessor
         except Exception as exc:
             raise ModelUnavailableError(
                 "PyTorch and Transformers are required for local AI analysis."
             ) from exc
+
+        # Florence-2 remote config code from Hugging Face expects this legacy
+        # PretrainedConfig attribute. Some Transformers releases moved it into
+        # generation config, so keep local model loading resilient.
+        if not hasattr(PretrainedConfig, "forced_bos_token_id"):
+            PretrainedConfig.forced_bos_token_id = None
 
         self._torch = torch
         self.device = self._select_device(torch)
@@ -151,4 +158,3 @@ class VisionModelService:
     def _extract_concepts(self, caption: str | None) -> list[str]:
         tokens = tokenize_text(caption)
         return unique_preserving_order(tokens)[:12]
-

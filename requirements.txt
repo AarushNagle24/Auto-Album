@@ -1,9 +1,8 @@
 PySide6>=6.7
 torch>=2.2
-transformers>=4.43
+transformers>=4.43,<5
 Pillow>=10.3
 pillow-heif>=0.16
 imagehash>=4.3
 pytest>=8.2
 pyinstaller>=6.8
-
