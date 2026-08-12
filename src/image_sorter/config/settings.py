@@ -27,7 +27,6 @@ CATEGORY_NAMES = [
     "Buildings",
     "Vehicles",
     "Documents",
-    "Screenshots",
     "Art",
     "Products",
     "Objects",
@@ -92,4 +91,3 @@ def torch_device_label(device_mode: str = DEVICE_AUTOMATIC) -> str:
     if torch.cuda.is_available():
         return f"{torch.cuda.get_device_name(0)} (CUDA)"
     return "CPU"
-
