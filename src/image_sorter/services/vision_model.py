@@ -86,7 +86,7 @@ class VisionModelService:
             assert self.model is not None
             assert self._torch is not None
 
-            prompt = "<MORE_DETAILED_CAPTION>"
+            prompt = "<CAPTION>"
             inputs = self.processor(text=prompt, images=image, return_tensors="pt")
             inputs = {
                 key: value.to(self.device) if hasattr(value, "to") else value
@@ -98,8 +98,8 @@ class VisionModelService:
                     input_ids=inputs.get("input_ids"),
                     attention_mask=inputs.get("attention_mask"),
                     pixel_values=inputs.get("pixel_values"),
-                    max_new_tokens=128,
-                    num_beams=3,
+                    max_new_tokens=48,
+                    num_beams=1,
                     do_sample=False,
                     use_cache=False,
                 )
@@ -167,6 +167,8 @@ class VisionModelService:
 
     def _clean_caption(self, caption: str) -> str:
         caption = caption.replace("<s>", "").replace("</s>", "")
+        caption = caption.replace("<CAPTION>", "")
+        caption = caption.replace("<DETAILED_CAPTION>", "")
         caption = caption.replace("<MORE_DETAILED_CAPTION>", "")
         return " ".join(caption.split()).strip()
 

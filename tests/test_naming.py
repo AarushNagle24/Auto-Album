@@ -15,8 +15,20 @@ def test_filename_generation_removes_filler_and_preserves_extension() -> None:
     assert service.filename_from_base(base, "IMG_4832.JPG") == "golden_retriever_running_beach.JPG"
 
 
+def test_realistic_caption_names_prioritize_subjects() -> None:
+    service = NamingService()
+
+    assert service.base_name_from_analysis("Pepperoni pizza on a table", []) == "pepperoni_pizza"
+    assert service.base_name_from_analysis("Eiffel Tower at night", []) == "eiffel_tower_night"
+    assert (
+        service.base_name_from_analysis("Red sports car parked on a street", [])
+        == "red_sports_car_street"
+    )
+    assert service.base_name_from_analysis("Laptop computer on a desk", []) == "laptop_desk"
+    assert service.base_name_from_analysis("Amazon order page screenshot", []) == "amazon_order_page"
+
+
 def test_filename_sanitization_handles_reserved_and_illegal_names() -> None:
     assert sanitize_stem('CON<>:"/\\|?*.') == "con_file"
     assert sanitize_filename("Pizza: on table", extension=".png") == "pizza_on_table.png"
     assert sanitize_filename("  .  ", extension=".jpg") == "image.jpg"
-

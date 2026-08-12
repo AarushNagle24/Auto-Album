@@ -32,6 +32,31 @@ def test_category_assignment_uses_stable_top_level_categories() -> None:
     )
 
 
+def test_category_assignment_scores_strong_evidence() -> None:
+    service = CategoryService()
+
+    cases = {
+        "Golden retriever running on a beach": "Animals",
+        "Eiffel Tower at night": "Travel",
+        "Red sports car parked on a street": "Vehicles",
+        "Laptop computer on a desk": "Objects",
+        "A wooden table in a room": "Other",
+        "Mountain sunset over the ocean": "Nature",
+    }
+
+    for caption, expected in cases.items():
+        assert (
+            service.assign_category(
+                caption=caption,
+                concepts=[],
+                original_filename="IMG_1.jpg",
+                status=AnalysisStatus.RECOGNIZED,
+                mode=AnalysisMode.RENAME_SORT,
+            )
+            == expected
+        )
+
+
 def test_loader_discovers_supported_images_recursively(tmp_path: Path, make_image) -> None:
     nested = tmp_path / "nested"
     nested.mkdir()
@@ -43,4 +68,3 @@ def test_loader_discovers_supported_images_recursively(tmp_path: Path, make_imag
 
     assert image.resolve() in result.supported
     assert unsupported.resolve() in result.unsupported
-
