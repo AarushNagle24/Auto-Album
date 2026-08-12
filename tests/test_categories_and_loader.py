@@ -144,6 +144,10 @@ def test_charts_are_not_sorted_as_documents_or_averages(tmp_path: Path) -> None:
         ImageItem(source_path=tmp_path / "bar.jpg", ai_caption="A bar chart showing average values"),
         ImageItem(source_path=tmp_path / "doc_chart.jpg", ai_caption="A document with a bar chart of sales averages"),
         ImageItem(source_path=tmp_path / "graph.jpg", ai_caption="A line graph with labeled data points"),
+        ImageItem(source_path=tmp_path / "savings.jpg", ai_caption="Savings by month with blue bars"),
+        ImageItem(source_path=tmp_path / "revenue.jpg", ai_caption="Revenue over time with a rising line"),
+        ImageItem(source_path=tmp_path / "expenses.jpg", ai_caption="Pie of monthly expenses and budget categories"),
+        ImageItem(source_path=tmp_path / "annual.jpg", ai_caption="Annual revenue with orange bars"),
     ]
     for item in items:
         item.status = AnalysisStatus.RECOGNIZED
@@ -151,7 +155,15 @@ def test_charts_are_not_sorted_as_documents_or_averages(tmp_path: Path) -> None:
 
     CategoryService().assign_dynamic_categories(items, AnalysisMode.RENAME_SORT)
 
-    assert [item.proposed_category for item in items] == ["Charts", "Charts", "Charts"]
+    assert [item.proposed_category for item in items] == [
+        "Charts",
+        "Charts",
+        "Charts",
+        "Charts",
+        "Charts",
+        "Charts",
+        "Charts",
+    ]
 
 
 def test_weak_statistical_words_do_not_become_categories(tmp_path: Path) -> None:
@@ -162,6 +174,14 @@ def test_weak_statistical_words_do_not_become_categories(tmp_path: Path) -> None
     CategoryService().assign_dynamic_categories([item], AnalysisMode.RENAME_SORT)
 
     assert item.proposed_category == UNSORTED_CATEGORY
+
+    savings = ImageItem(source_path=tmp_path / "savings_by_month.jpg", ai_caption="Savings by month")
+    savings.status = AnalysisStatus.RECOGNIZED
+    savings.proposed_base_name = "savings_by_month"
+
+    CategoryService().assign_dynamic_categories([savings], AnalysisMode.RENAME_SORT)
+
+    assert savings.proposed_category == UNSORTED_CATEGORY
 
 
 def test_loader_discovers_supported_images_recursively(tmp_path: Path, make_image) -> None:
