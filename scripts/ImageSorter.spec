@@ -13,7 +13,13 @@ for package in ("PIL", "transformers"):
         hiddenimports += collect_submodules(package)
     except Exception:
         pass
-hiddenimports += ["pillow_heif", "imagehash"]
+hiddenimports += [
+    "pillow_heif",
+    "imagehash",
+    "einops",
+    "timm",
+    "torchvision",
+]
 
 datas = []
 for package in ("transformers", "torch"):

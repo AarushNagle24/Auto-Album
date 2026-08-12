@@ -149,6 +149,11 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.preview_view)
 
     def _model_required(self, message: str) -> None:
+        if message.startswith("Setup is incomplete."):
+            QMessageBox.critical(self, "Setup Incomplete", message)
+            self.stack.setCurrentWidget(self.import_view)
+            return
+
         reply = QMessageBox.question(
             self,
             "AI Model Required",
@@ -382,4 +387,3 @@ def run_app() -> int:
     window = MainWindow()
     window.show()
     return app.exec()
-

@@ -61,6 +61,8 @@ microsoft/Florence-2-base
 
 The model is loaded through Hugging Face Transformers and runs locally through PyTorch. If the model is not already downloaded, the app prompts before downloading it into the user's local model cache.
 
+For clone-and-run development, `scripts/setup_windows.ps1` downloads the model during setup so the app does not need to ask on first analysis.
+
 ## Privacy
 
 Image Sorter is local-first. It does not upload images, thumbnails, filenames, captions, or export plans to hosted AI services. No OpenAI, Gemini, Claude, or other hosted AI APIs are used.
@@ -69,11 +71,28 @@ Image Sorter is local-first. It does not upload images, thumbnails, filenames, c
 
 Python 3.11 or newer is required.
 
+Recommended Windows setup:
+
+```powershell
+.\scripts\setup_windows.ps1
+```
+
+That script creates a virtual environment, installs all Python runtime dependencies, and downloads the default local Florence-2 model into the Hugging Face cache. After it finishes, launching the app should not ask the user to install more Python packages.
+
+To skip the up-front model download:
+
+```powershell
+.\scripts\setup_windows.ps1 -SkipModelDownload
+```
+
+Manual setup:
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -e .[dev]
+python .\scripts\prefetch_model.py --device cpu
 ```
 
 PyTorch installation can vary by machine. For CUDA builds, use the PyTorch install command that matches your GPU and driver from the official PyTorch selector.
@@ -192,4 +211,3 @@ status              Recognized, Low Confidence, Unsorted, Failed, or Unsupported
 - More detailed download progress from Hugging Face.
 - Optional custom model selection profiles.
 - Better virtualization for very large preview grids.
-

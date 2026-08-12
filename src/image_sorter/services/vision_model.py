@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import importlib.util
 from typing import Any
 
 from image_sorter.config.settings import DEFAULT_MODEL, DEVICE_AUTOMATIC, DEVICE_CPU, DEVICE_CUDA
@@ -31,6 +32,14 @@ class VisionModelService:
         if self.model is not None and self.processor is not None:
             return
 
+        missing_dependencies = self._missing_runtime_dependencies()
+        if missing_dependencies:
+            names = ", ".join(missing_dependencies)
+            raise ModelUnavailableError(
+                "Setup is incomplete. Missing local runtime dependencies: "
+                f"{names}. Run scripts/setup_windows.ps1 or reinstall with pip install -e ."
+            )
+
         try:
             import torch
             from transformers import PretrainedConfig
@@ -49,13 +58,17 @@ class VisionModelService:
         self._torch = torch
         self.device = self._select_device(torch)
 
-        kwargs = {
+        processor_kwargs = {
             "trust_remote_code": True,
             "local_files_only": not allow_download,
         }
+        model_kwargs = {
+            **processor_kwargs,
+            "attn_implementation": "eager",
+        }
         try:
-            self.processor = AutoProcessor.from_pretrained(self.model_name, **kwargs)
-            self.model = AutoModelForCausalLM.from_pretrained(self.model_name, **kwargs)
+            self.processor = AutoProcessor.from_pretrained(self.model_name, **processor_kwargs)
+            self.model = AutoModelForCausalLM.from_pretrained(self.model_name, **model_kwargs)
         except Exception as exc:
             if not allow_download:
                 raise ModelUnavailableError(
@@ -83,10 +96,12 @@ class VisionModelService:
             with self._torch.inference_mode():
                 generated_ids = self.model.generate(
                     input_ids=inputs.get("input_ids"),
+                    attention_mask=inputs.get("attention_mask"),
                     pixel_values=inputs.get("pixel_values"),
                     max_new_tokens=128,
                     num_beams=3,
                     do_sample=False,
+                    use_cache=False,
                 )
 
             generated_text = self.processor.batch_decode(
@@ -158,3 +173,10 @@ class VisionModelService:
     def _extract_concepts(self, caption: str | None) -> list[str]:
         tokens = tokenize_text(caption)
         return unique_preserving_order(tokens)[:12]
+
+    def _missing_runtime_dependencies(self) -> list[str]:
+        return [
+            package
+            for package in ("einops", "timm", "torchvision")
+            if importlib.util.find_spec(package) is None
+        ]
