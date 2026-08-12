@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from image_sorter.config.settings import CATEGORY_NAMES
+from image_sorter.services.categories import UNSORTED_CATEGORY
 from image_sorter.models.image_item import ImageItem
 
 
@@ -25,9 +25,10 @@ class ImageCard(QFrame):
     view_original_requested = Signal(object)
     reset_requested = Signal(object)
 
-    def __init__(self, item: ImageItem) -> None:
+    def __init__(self, item: ImageItem, available_categories: list[str] | None = None) -> None:
         super().__init__()
         self.item = item
+        self.available_categories = available_categories or [UNSORTED_CATEGORY]
         self.setObjectName("ImageCard")
         self.setFrameShape(QFrame.StyledPanel)
         self.setFixedWidth(224)
@@ -95,7 +96,7 @@ class ImageCard(QFrame):
         reset.triggered.connect(lambda: self.reset_requested.emit(self.item))
 
         move_menu = menu.addMenu("Move to Folder")
-        for category in CATEGORY_NAMES:
+        for category in self.available_categories:
             action = QAction(category, self)
             action.triggered.connect(
                 lambda checked=False, value=category: self.move_requested.emit(self.item, value)
@@ -112,4 +113,3 @@ class ImageCard(QFrame):
         new_name = self.filename.text().strip()
         if new_name and new_name != self.item.proposed_filename:
             self.rename_requested.emit(self.item, new_name)
-

@@ -1,336 +1,273 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from collections import defaultdict
+from dataclasses import dataclass
 
-from image_sorter.config.settings import CATEGORY_NAMES
-from image_sorter.models.image_item import AnalysisMode, AnalysisStatus
-from image_sorter.services.naming import VAGUE_TOKENS, tokenize_text
+from image_sorter.models.image_item import AnalysisMode, AnalysisStatus, ImageItem
+from image_sorter.services.naming import (
+    ACTION_TOKENS,
+    COLOR_TOKENS,
+    CONTEXT_TOKENS,
+    GENERIC_NAME_TOKENS,
+    VAGUE_TOKENS,
+    tokenize_text,
+    unique_preserving_order,
+)
 
-CATEGORY_WEIGHTS: dict[str, dict[str, int]] = {
-    "People": {
-        "person": 5,
-        "people": 5,
-        "man": 4,
-        "woman": 4,
-        "child": 4,
-        "children": 4,
-        "baby": 4,
-        "family": 5,
-        "portrait": 4,
-        "face": 3,
-        "wedding": 4,
-        "selfie": 5,
-        "group": 2,
-        "crowd": 4,
-        "team": 3,
-        "friend": 4,
-        "boy": 4,
-        "girl": 4,
-        "bride": 4,
-        "groom": 4,
-    },
-    "Animals": {
-        "animal": 5,
-        "dog": 5,
-        "cat": 5,
-        "bird": 4,
-        "horse": 4,
-        "lion": 5,
-        "tiger": 5,
-        "bear": 5,
-        "fish": 4,
-        "retriever": 5,
-        "puppy": 5,
-        "kitten": 5,
-        "cow": 4,
-        "sheep": 4,
-        "deer": 4,
-        "elephant": 5,
-        "giraffe": 5,
-        "zebra": 5,
-        "rabbit": 4,
-        "hamster": 4,
-        "pet": 4,
-        "wildlife": 5,
-        "insect": 3,
-        "butterfly": 4,
-    },
-    "Food": {
-        "food": 5,
-        "pizza": 6,
-        "burger": 6,
-        "fries": 5,
-        "meal": 4,
-        "dinner": 4,
-        "lunch": 4,
-        "breakfast": 4,
-        "cake": 5,
-        "sushi": 6,
-        "salad": 5,
-        "pasta": 5,
-        "coffee": 4,
-        "drink": 3,
-        "pepperoni": 4,
-        "sandwich": 5,
-        "bread": 4,
-        "steak": 5,
-        "chicken": 5,
-        "rice": 4,
-        "taco": 5,
-        "noodle": 4,
-        "dessert": 5,
-        "cookie": 4,
-        "fruit": 4,
-        "vegetable": 4,
-        "restaurant": 3,
-        "dish": 4,
-        "plate": 2,
-    },
-    "Travel": {
-        "travel": 5,
-        "vacation": 5,
-        "tourist": 4,
-        "landmark": 5,
-        "eiffel": 8,
-        "monument": 5,
-        "temple": 4,
-        "museum": 4,
-        "airport": 4,
-        "hotel": 3,
-        "city": 3,
-        "street": 2,
-        "bridge": 3,
-        "statue": 4,
-        "palace": 4,
-        "cathedral": 4,
-        "beach": 1,
-        "passport": 4,
-        "map": 3,
-    },
-    "Nature": {
-        "nature": 5,
-        "mountain": 5,
-        "sunset": 5,
-        "ocean": 5,
-        "beach": 4,
-        "forest": 5,
-        "river": 5,
-        "lake": 5,
-        "flower": 4,
-        "tree": 3,
-        "sky": 3,
-        "snow": 3,
-        "waterfall": 5,
-        "landscape": 5,
-        "desert": 5,
-        "garden": 3,
-        "fire": 7,
-        "flame": 7,
-        "flames": 7,
-        "smoke": 5,
-        "campfire": 7,
-        "bonfire": 7,
-        "wildfire": 8,
-        "volcano": 7,
-        "lava": 7,
-        "aurora": 6,
-        "rainbow": 5,
-        "lightning": 5,
-        "storm": 5,
-        "rain": 4,
-        "wave": 4,
-        "waves": 4,
-        "sea": 5,
-        "sand": 3,
-        "sun": 4,
-        "cloud": 4,
-        "clouds": 4,
-        "grass": 4,
-        "leaf": 4,
-        "leaves": 4,
-        "plant": 4,
-        "water": 4,
-        "rock": 4,
-        "stone": 3,
-        "trail": 3,
-        "path": 2,
-        "field": 4,
-        "moon": 4,
-        "star": 3,
-    },
-    "Buildings": {
-        "building": 5,
-        "house": 5,
-        "home": 4,
-        "architecture": 5,
-        "room": 3,
-        "kitchen": 3,
-        "office": 3,
-        "skyscraper": 5,
-        "church": 4,
-        "castle": 5,
-        "interior": 3,
-        "tower": 2,
-        "bridge": 3,
-        "apartment": 4,
-        "store": 3,
-        "shop": 3,
-        "restaurant": 2,
-        "wall": 2,
-        "door": 2,
-        "roof": 3,
-        "street": 2,
-    },
-    "Vehicles": {
-        "car": 6,
-        "truck": 6,
-        "bus": 5,
-        "train": 5,
-        "airplane": 6,
-        "plane": 5,
-        "boat": 5,
-        "motorcycle": 6,
-        "bicycle": 5,
-        "vehicle": 4,
-        "suv": 6,
-        "van": 5,
-        "taxi": 5,
-        "ship": 5,
-        "scooter": 5,
-        "wheel": 3,
-        "traffic": 3,
-    },
-    "Documents": {
-        "document": 8,
-        "receipt": 8,
-        "invoice": 8,
-        "form": 7,
-        "spreadsheet": 7,
-        "certificate": 7,
-        "contract": 7,
-        "letter": 6,
-        "paper": 3,
-        "page": 2,
-        "text": 2,
-        "chart": 3,
-        "book": 4,
-        "screenshot": 5,
-        "screen": 3,
-        "website": 4,
-        "browser": 4,
-        "checkout": 5,
-        "order": 4,
-        "ui": 3,
-        "window": 2,
-        "email": 5,
-        "menu": 3,
-    },
-    "Art": {
-        "art": 5,
-        "painting": 6,
-        "drawing": 6,
-        "illustration": 6,
-        "sculpture": 5,
-        "poster": 4,
-        "sketch": 5,
-        "graphic": 4,
-        "logo": 4,
-        "cartoon": 4,
-        "anime": 4,
-        "mural": 4,
-        "canvas": 4,
-    },
-    "Products": {
-        "product": 5,
-        "box": 3,
-        "package": 4,
-        "bottle": 4,
-        "shoe": 5,
-        "clothing": 4,
-        "watch": 5,
-        "bag": 4,
-        "label": 3,
-        "can": 3,
-        "jar": 3,
-        "cosmetic": 4,
-        "toy": 4,
-        "jewelry": 4,
-        "display": 2,
-    },
-    "Objects": {
-        "phone": 5,
-        "laptop": 6,
-        "computer": 6,
-        "desk": 3,
-        "chair": 3,
-        "lamp": 4,
-        "tool": 4,
-        "camera": 5,
-        "keyboard": 5,
-        "table": 4,
-        "furniture": 4,
-        "sofa": 4,
-        "couch": 4,
-        "bed": 4,
-        "cup": 3,
-        "glass": 3,
-        "bottle": 3,
-        "book": 2,
-        "monitor": 5,
-        "television": 5,
-        "tv": 5,
-        "remote": 4,
-        "clock": 4,
-        "mirror": 4,
-        "wallet": 4,
-        "backpack": 4,
-        "guitar": 5,
-        "piano": 5,
-        "instrument": 4,
-        "ball": 4,
-        "candle": 4,
-        "fireplace": 4,
-        "vase": 4,
-        "statue": 3,
-    },
-}
+UNSORTED_CATEGORY = "Unsorted"
 
-STRONG_CATEGORY_THRESHOLD = 4
-DOCUMENT_STRONG_TOKENS = {
-    "document",
-    "receipt",
-    "invoice",
-    "form",
-    "spreadsheet",
+DOCUMENT_TOKENS = {
+    "book",
     "certificate",
+    "chart",
     "contract",
-    "letter",
+    "document",
     "email",
+    "form",
+    "invoice",
+    "letter",
+    "receipt",
+    "spreadsheet",
 }
-DOCUMENT_UI_TOKENS = {"screenshot", "screen", "website", "browser", "checkout", "order", "ui"}
-NATURE_OVERRIDE_TOKENS = {
-    "fire",
-    "flame",
-    "flames",
-    "smoke",
-    "campfire",
-    "bonfire",
-    "wildfire",
-    "volcano",
-    "lava",
+PAGE_TOKENS = {"browser", "checkout", "order", "page", "screen", "screenshot", "ui", "website"}
+FIRE_TOKENS = {"bonfire", "campfire", "fire", "flame", "smoke", "wildfire"}
+FIRE_OBJECT_HEADS = {"alarm", "engine", "extinguisher", "hydrant", "truck"}
+ABSTRACT_TOKENS = {"abstract", "background", "design", "geometric", "gradient", "pattern", "texture", "wallpaper"}
+FILENAME_NOISE_TOKENS = {
+    "dcim",
+    "dsc",
+    "dscf",
+    "heic",
+    "heif",
+    "img",
+    "jpeg",
+    "jpg",
+    "mov",
+    "mp4",
+    "png",
+    "screenshot",
+    "wa",
 }
-ABSTRACT_OR_ART_TOKENS = {
-    "background",
-    "pattern",
-    "texture",
-    "color",
-    "gradient",
-    "abstract",
-    "wallpaper",
-    "design",
-    "graphic",
+LOW_VALUE_DESCRIPTORS = (
+    COLOR_TOKENS
+    | ACTION_TOKENS
+    | GENERIC_NAME_TOKENS
+    | VAGUE_TOKENS
+    | {
+        "bright",
+        "close",
+        "closeup",
+        "dark",
+        "front",
+        "large",
+        "light",
+        "new",
+        "old",
+        "side",
+        "small",
+        "wood",
+        "wooden",
+    }
+)
+NON_SUBJECT_TOKENS = (
+    LOW_VALUE_DESCRIPTORS
+    | {
+        "area",
+        "background",
+        "border",
+        "center",
+        "desk",
+        "piece",
+        "plate",
+        "room",
+        "side",
+        "street",
+        "surface",
+        "table",
+        "wall",
+    }
+)
+
+# This is not the output folder list. It only marks words that are likely to be
+# the main subject so the folder name can be built from the analyzed text.
+SUBJECT_HEAD_TOKENS = {
+    "airplane",
+    "airport",
+    "animal",
+    "apartment",
+    "architecture",
+    "aurora",
+    "baby",
+    "backpack",
+    "bag",
+    "ball",
+    "beach",
+    "bed",
+    "bicycle",
+    "bird",
+    "boat",
+    "book",
+    "bottle",
+    "bread",
+    "bridge",
+    "burger",
+    "bus",
+    "butterfly",
+    "cake",
+    "camera",
+    "candle",
+    "car",
+    "castle",
+    "cat",
+    "cathedral",
+    "chair",
+    "chicken",
+    "child",
+    "church",
+    "city",
+    "clock",
+    "cloud",
+    "coffee",
+    "computer",
+    "cookie",
+    "couch",
+    "cow",
+    "cup",
+    "deer",
+    "desert",
+    "dessert",
+    "dish",
+    "dog",
+    "drawing",
+    "elephant",
+    "field",
+    "fish",
+    "flower",
+    "forest",
+    "fries",
+    "fruit",
+    "furniture",
+    "garden",
+    "giraffe",
+    "glass",
+    "guitar",
+    "hamster",
+    "home",
+    "horse",
+    "hotel",
+    "house",
+    "illustration",
+    "jewelry",
+    "keyboard",
+    "lake",
+    "lamp",
+    "landmark",
+    "landscape",
+    "laptop",
+    "lion",
+    "logo",
+    "mirror",
+    "monitor",
+    "monument",
+    "moon",
+    "motorcycle",
+    "mountain",
+    "mural",
+    "museum",
+    "noodle",
+    "ocean",
+    "painting",
+    "palace",
+    "pasta",
+    "person",
+    "phone",
+    "piano",
+    "pizza",
+    "plane",
+    "portrait",
+    "poster",
+    "rabbit",
+    "rainbow",
+    "receipt",
+    "remote",
+    "restaurant",
+    "retriever",
+    "rice",
+    "river",
+    "salad",
+    "sandwich",
+    "scooter",
+    "sculpture",
+    "sea",
+    "selfie",
+    "sheep",
+    "ship",
+    "shoe",
+    "sketch",
+    "skyscraper",
+    "snow",
+    "sofa",
+    "statue",
+    "steak",
+    "storm",
+    "sunset",
+    "sushi",
+    "table",
+    "taco",
+    "taxi",
+    "television",
+    "temple",
+    "tiger",
+    "tower",
+    "toy",
+    "train",
+    "tree",
+    "truck",
+    "van",
+    "vase",
+    "wallet",
+    "watch",
+    "waterfall",
+    "wildlife",
+    "zebra",
 }
+EVENT_HEADS = {"aurora", "cloud", "rainbow", "snow", "storm", "sunset"}
+CONTEXT_ONLY_HEADS = CONTEXT_TOKENS - EVENT_HEADS
+SINGULAR_LABEL_HEADS = {
+    "architecture",
+    "aurora",
+    "bread",
+    "chicken",
+    "coffee",
+    "furniture",
+    "jewelry",
+    "pasta",
+    "pizza",
+    "rice",
+    "snow",
+    "steak",
+    "sushi",
+    "wildlife",
+}
+PLURAL_OVERRIDES = {
+    "baby": "Babies",
+    "butterfly": "Butterflies",
+    "child": "Children",
+    "deer": "Deer",
+    "fish": "Fish",
+    "glass": "Glassware",
+    "man": "People",
+    "person": "People",
+    "sheep": "Sheep",
+    "woman": "People",
+}
+PROPER_ENTITY_PHRASES = {("eiffel", "tower")}
+
+
+@dataclass(frozen=True)
+class CategoryCandidate:
+    label: str
+    head: str
 
 
 class CategoryService:
@@ -346,80 +283,191 @@ class CategoryService:
         if mode is AnalysisMode.RENAME_ONLY:
             return None
         if status.export_as_unsorted:
-            return "Unsorted"
+            return UNSORTED_CATEGORY
 
-        tokens = set(tokenize_text(caption))
-        for concept in concepts:
-            tokens.update(tokenize_text(concept))
+        tokens = self._tokens(caption=caption, concepts=concepts, extra=[original_filename])
+        return self._candidate_from_tokens(tokens, status).label
 
-        scores: dict[str, int] = defaultdict(int)
-        for category, weights in CATEGORY_WEIGHTS.items():
-            for token in tokens:
-                scores[category] += weights.get(token, 0)
+    def assign_dynamic_categories(self, items: list[ImageItem], mode: AnalysisMode) -> None:
+        if mode is AnalysisMode.RENAME_ONLY:
+            for item in items:
+                if not item.manually_moved:
+                    item.proposed_category = None
+                    item.ai_category = None
+            return
 
-        filename_tokens = set(tokenize_text(original_filename))
-        if {"screen", "screenshot"} & filename_tokens:
-            scores["Documents"] += 3
-        if {"eiffel", "landmark", "vacation"} & filename_tokens:
-            scores["Travel"] += 2
+        candidates: dict[int, CategoryCandidate] = {}
+        for item in items:
+            if item.status.export_as_unsorted:
+                candidates[id(item)] = CategoryCandidate(UNSORTED_CATEGORY, "")
+                continue
+            tokens = self._tokens(
+                caption=item.ai_caption,
+                concepts=item.concepts,
+                extra=[item.proposed_base_name or "", item.original_filename],
+            )
+            candidates[id(item)] = self._candidate_from_tokens(tokens, item.status)
 
-        if tokens & NATURE_OVERRIDE_TOKENS:
-            scores["Nature"] += 8
-            scores["Documents"] = min(scores["Documents"], 3)
-        if {"eiffel", "tower"} <= tokens:
-            scores["Travel"] += 6
-        if {"amazon", "order"} <= tokens or {"checkout", "page"} <= tokens:
-            scores["Documents"] += 4
-        if {"sports", "car"} <= tokens:
-            scores["Vehicles"] += 3
-        if {"laptop", "desk"} <= tokens or {"laptop", "table"} <= tokens:
-            scores["Objects"] += 3
-        if {"painting", "wall"} <= tokens:
-            scores["Art"] += 3
-        if {"person", "food"} <= tokens or {"people", "food"} <= tokens:
-            scores["People"] += 2
+        for item in items:
+            if item.manually_moved:
+                continue
+            category = candidates[id(item)].label
+            item.proposed_category = category
+            item.ai_category = category
 
-        if not self._has_document_evidence(tokens, filename_tokens):
-            scores["Documents"] = 0
-
-        if not scores:
-            return "Other" if "Other" in CATEGORY_NAMES else None
-
-        category, score = max(scores.items(), key=lambda row: (row[1], self._category_priority(row[0])))
-        if score < STRONG_CATEGORY_THRESHOLD:
-            return self._fallback_category(tokens, status)
-        return category
-
-    def _category_priority(self, category: str) -> int:
-        priority = {
-            "People": 11,
-            "Animals": 10,
-            "Food": 9,
-            "Vehicles": 8,
-            "Travel": 7,
-            "Nature": 6,
-            "Buildings": 5,
-            "Documents": 4,
-            "Art": 3,
-            "Products": 2,
-            "Objects": 1,
+    def available_categories(self, items: Iterable[ImageItem]) -> list[str]:
+        categories = {
+            item.proposed_category
+            for item in items
+            if item.proposed_category and item.proposed_category != UNSORTED_CATEGORY
         }
-        return priority.get(category, 0)
+        return [*sorted(categories), UNSORTED_CATEGORY]
 
-    def _has_document_evidence(self, tokens: set[str], filename_tokens: set[str]) -> bool:
-        if tokens & DOCUMENT_STRONG_TOKENS:
-            return True
-        if filename_tokens & {"screenshot", "screen"}:
-            return True
-        if (tokens & DOCUMENT_UI_TOKENS) and (tokens & {"page", "order", "checkout", "browser", "website"}):
-            return True
-        if {"paper", "text"} <= tokens and not (tokens & NATURE_OVERRIDE_TOKENS):
-            return True
-        return False
+    def _tokens(
+        self,
+        *,
+        caption: str | None,
+        concepts: Iterable[str],
+        extra: Iterable[str] = (),
+    ) -> list[str]:
+        tokens: list[str] = []
+        tokens.extend(tokenize_text(caption))
+        for concept in concepts:
+            tokens.extend(tokenize_text(concept))
+        for value in extra:
+            tokens.extend(tokenize_text(value))
+        return unique_preserving_order(
+            token
+            for token in tokens
+            if token not in FILENAME_NOISE_TOKENS and not token.isdigit()
+        )
 
-    def _fallback_category(self, tokens: set[str], status: AnalysisStatus) -> str | None:
-        if not tokens or tokens <= VAGUE_TOKENS or status is AnalysisStatus.LOW_CONFIDENCE:
-            return "Other" if "Other" in CATEGORY_NAMES else None
-        if tokens & ABSTRACT_OR_ART_TOKENS:
-            return "Art" if "Art" in CATEGORY_NAMES else "Other"
-        return "Objects" if "Objects" in CATEGORY_NAMES else "Other"
+    def _candidate_from_tokens(self, tokens: list[str], status: AnalysisStatus) -> CategoryCandidate:
+        token_set = set(tokens)
+        if not token_set or status is AnalysisStatus.LOW_CONFIDENCE:
+            return CategoryCandidate(UNSORTED_CATEGORY, "")
+
+        if token_set & ABSTRACT_TOKENS:
+            return self._abstract_candidate(tokens)
+        if self._is_fire_scene(token_set):
+            return CategoryCandidate("Fire", "fire")
+        if self._is_page_or_document(token_set):
+            return self._document_candidate(token_set)
+        if token_set <= VAGUE_TOKENS:
+            return CategoryCandidate(UNSORTED_CATEGORY, "")
+
+        phrase = self._subject_phrase(tokens)
+        if phrase:
+            head = phrase[-1]
+            return CategoryCandidate(self._label_for_phrase(phrase), head)
+
+        for token in tokens:
+            if token not in NON_SUBJECT_TOKENS:
+                return CategoryCandidate(self._label_for_phrase([token]), token)
+        return CategoryCandidate(UNSORTED_CATEGORY, "")
+
+    def _abstract_candidate(self, tokens: list[str]) -> CategoryCandidate:
+        token_set = set(tokens)
+        if "geometric" in token_set and "pattern" in token_set:
+            return CategoryCandidate("Geometric Patterns", "pattern")
+        if "pattern" in token_set:
+            return CategoryCandidate("Patterns", "pattern")
+        if "texture" in token_set:
+            return CategoryCandidate("Textures", "texture")
+        if "wallpaper" in token_set:
+            return CategoryCandidate("Wallpapers", "wallpaper")
+        return CategoryCandidate("Abstract Art", "art")
+
+    def _document_candidate(self, tokens: set[str]) -> CategoryCandidate:
+        if "amazon" in tokens and "order" in tokens:
+            return CategoryCandidate("Amazon Orders", "order")
+        for token in (
+            "invoice",
+            "receipt",
+            "spreadsheet",
+            "certificate",
+            "contract",
+            "email",
+            "form",
+            "book",
+        ):
+            if token in tokens:
+                return CategoryCandidate(self._label_for_phrase([token]), token)
+        if "checkout" in tokens:
+            return CategoryCandidate("Checkout Pages", "page")
+        if "order" in tokens:
+            return CategoryCandidate("Order Pages", "page")
+        if tokens & {"browser", "page", "screen", "screenshot", "ui", "website"}:
+            return CategoryCandidate("Web Pages", "page")
+        return CategoryCandidate("Documents", "document")
+
+    def _is_page_or_document(self, tokens: set[str]) -> bool:
+        if tokens & DOCUMENT_TOKENS:
+            return True
+        return bool((tokens & PAGE_TOKENS) and (tokens & {"browser", "checkout", "order", "page", "website"}))
+
+    def _is_fire_scene(self, tokens: set[str]) -> bool:
+        return bool(tokens & FIRE_TOKENS) and not bool(tokens & FIRE_OBJECT_HEADS)
+
+    def _subject_phrase(self, tokens: list[str]) -> list[str]:
+        token_set = set(tokens)
+        for phrase in PROPER_ENTITY_PHRASES:
+            if set(phrase) <= token_set:
+                return list(phrase)
+
+        head_index = self._head_index(tokens)
+        if head_index is None:
+            return []
+
+        head = tokens[head_index]
+        phrase = [head]
+        for token in reversed(tokens[:head_index]):
+            if len(phrase) >= 3:
+                break
+            if token in LOW_VALUE_DESCRIPTORS:
+                continue
+            if token in CONTEXT_ONLY_HEADS and head not in EVENT_HEADS:
+                continue
+            phrase.insert(0, token)
+            if len(phrase) >= 2:
+                break
+        return phrase
+
+    def _head_index(self, tokens: list[str]) -> int | None:
+        for index, token in enumerate(tokens):
+            if token in EVENT_HEADS:
+                return index
+        for index, token in enumerate(tokens):
+            if token in SUBJECT_HEAD_TOKENS and token not in CONTEXT_ONLY_HEADS:
+                return index
+        for index, token in enumerate(tokens):
+            if token in SUBJECT_HEAD_TOKENS:
+                return index
+        return None
+
+    def _label_for_phrase(self, phrase: Iterable[str]) -> str:
+        parts = list(phrase)
+        if not parts:
+            return UNSORTED_CATEGORY
+        if tuple(parts) in PROPER_ENTITY_PHRASES:
+            return self._title_label(parts)
+
+        head = parts[-1]
+        label_parts = parts[:-1]
+        if head in SINGULAR_LABEL_HEADS:
+            label_parts.append(head)
+        else:
+            label_parts.append(self._plural_token(head))
+        return self._title_label(label_parts)
+
+    def _plural_token(self, token: str) -> str:
+        if token in PLURAL_OVERRIDES:
+            return PLURAL_OVERRIDES[token].lower()
+        if token.endswith("y") and len(token) > 2:
+            return f"{token[:-1]}ies"
+        if token.endswith(("s", "x", "ch", "sh")):
+            return f"{token}es"
+        return f"{token}s"
+
+    def _title_label(self, tokens: Iterable[str]) -> str:
+        return " ".join(token.capitalize() for token in tokens)

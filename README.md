@@ -11,6 +11,7 @@ A local AI-powered desktop application that intelligently renames and optionally
 - Rename images with short, filesystem-safe descriptive filenames.
 - Choose between **Rename + Sort** and **Rename Only** modes.
 - Group similar images so related photos receive the same base name with `_1`, `_2`, `_3` numbering.
+- Generate specific folders from the analyzed image batch, such as `Golden Retrievers`, `Pepperoni Pizza`, `Fire`, `Amazon Orders`, or `Sports Cars`.
 - Preview the complete proposed folder structure before export.
 - Edit proposed filenames, move images between folders, mark images as Unsorted, reset AI suggestions, and reanalyze individual images.
 - Export copies with `shutil.copy2()` while preserving original files and metadata where practical.
@@ -153,7 +154,7 @@ Current tests cover:
 - Filename sanitization.
 - Similar image grouping and numbering.
 - Unsorted behavior in both modes.
-- Category assignment.
+- Dynamic category generation.
 - Recursive image discovery.
 - Missing source files.
 - Manual preview rename, move, unsorted, and reset behavior.
@@ -180,7 +181,7 @@ Key services:
 
 - `VisionModelService`: local Florence-2 loading and inference.
 - `NamingService`: deterministic safe filename generation.
-- `CategoryService`: stable top-level folder assignment.
+- `CategoryService`: batch-derived folder generation from captions, concepts, and proposed names.
 - `SimilarityService`: perceptual and semantic grouping.
 - `CollisionResolver`: preview and destination filename collision handling.
 - `ExportService`: copy-only export. It never renames, moves, deletes, or modifies source files.

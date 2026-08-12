@@ -18,22 +18,6 @@ SUPPORTED_IMAGE_EXTENSIONS = {
     ".heif",
 }
 
-CATEGORY_NAMES = [
-    "People",
-    "Animals",
-    "Food",
-    "Nature",
-    "Travel",
-    "Buildings",
-    "Vehicles",
-    "Documents",
-    "Art",
-    "Products",
-    "Objects",
-    "Other",
-    "Unsorted",
-]
-
 THUMBNAIL_SIZE = (220, 160)
 MAX_FILENAME_STEM_LENGTH = 80
 

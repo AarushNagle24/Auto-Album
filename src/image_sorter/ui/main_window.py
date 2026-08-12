@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from image_sorter.config.settings import AppSettings, SUPPORTED_IMAGE_EXTENSIONS
 from image_sorter.models.image_item import AnalysisMode, ImageItem
 from image_sorter.services.collision_resolver import CollisionResolver
+from image_sorter.services.categories import CategoryService
 from image_sorter.services.image_loader import ImageLoader
 from image_sorter.services.similarity import SimilarityService
 from image_sorter.ui.analysis_view import AnalysisView
@@ -248,6 +249,7 @@ class MainWindow(QMainWindow):
 
     def _single_analysis_finished(self, item: ImageItem) -> None:
         SimilarityService(self.settings.similarity_sensitivity).apply_similarity_groups(self.items)
+        CategoryService().assign_dynamic_categories(self.items, self.mode)
         CollisionResolver().assign_preview_filenames(self.items, self.mode)
         self.preview_view.set_items(self.items, self.mode)
         self.stack.setCurrentWidget(self.preview_view)

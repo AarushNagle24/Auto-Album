@@ -5,7 +5,7 @@ from typing import Iterable
 
 from image_sorter.config.settings import AppSettings
 from image_sorter.models.image_item import AnalysisMode, AnalysisStatus, ImageItem
-from image_sorter.services.categories import CategoryService
+from image_sorter.services.categories import CategoryService, UNSORTED_CATEGORY
 from image_sorter.services.collision_resolver import CollisionResolver
 from image_sorter.services.image_loader import ImageLoader, is_supported_image
 from image_sorter.services.naming import NamingService
@@ -67,6 +67,7 @@ class AnalysisPipeline:
                 progress_callback(index, len(path_list), item)
 
         self.similarity_service.apply_similarity_groups(items)
+        self.category_service.assign_dynamic_categories(items, mode)
         self.collision_resolver.assign_preview_filenames(items, mode)
         return items
 
@@ -126,17 +127,10 @@ class AnalysisPipeline:
             if base_name
             else item.original_filename
         )
-        category = self.category_service.assign_category(
-            caption=analysis.caption,
-            concepts=analysis.concepts,
-            original_filename=item.original_filename,
-            status=status,
-            mode=mode,
-        )
         item.set_ai_suggestion(
             base_name=base_name,
             filename=filename,
-            category=category,
+            category=UNSORTED_CATEGORY if status.export_as_unsorted and mode is AnalysisMode.RENAME_SORT else None,
             status=status,
             caption=analysis.caption,
             concepts=analysis.concepts,

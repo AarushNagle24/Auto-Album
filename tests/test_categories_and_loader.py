@@ -2,104 +2,86 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from image_sorter.config.settings import CATEGORY_NAMES
-from image_sorter.models.image_item import AnalysisMode, AnalysisStatus
-from image_sorter.services.categories import CategoryService
+from image_sorter.models.image_item import AnalysisMode, AnalysisStatus, ImageItem
+from image_sorter.services.categories import CategoryService, UNSORTED_CATEGORY
 from image_sorter.services.image_loader import ImageLoader
 
 
-def test_category_assignment_uses_stable_top_level_categories() -> None:
-    service = CategoryService()
-
-    assert (
-        service.assign_category(
-            caption="Pepperoni pizza on a table",
-            concepts=["pizza", "table"],
-            original_filename="IMG_1.jpg",
-            status=AnalysisStatus.RECOGNIZED,
-            mode=AnalysisMode.RENAME_SORT,
-        )
-        == "Food"
-    )
-    assert (
-        service.assign_category(
-            caption="Amazon order page",
-            concepts=["website", "order"],
-            original_filename="Screenshot_2026.png",
-            status=AnalysisStatus.RECOGNIZED,
-            mode=AnalysisMode.RENAME_SORT,
-        )
-        == "Documents"
+def assign(caption: str, concepts: list[str] | None = None) -> str | None:
+    return CategoryService().assign_category(
+        caption=caption,
+        concepts=concepts or [],
+        original_filename="IMG_1.jpg",
+        status=AnalysisStatus.RECOGNIZED,
+        mode=AnalysisMode.RENAME_SORT,
     )
 
 
-def test_category_assignment_scores_strong_evidence() -> None:
-    service = CategoryService()
-
+def test_category_assignment_creates_specific_dynamic_folders() -> None:
     cases = {
-        "Golden retriever running on a beach": "Animals",
-        "Eiffel Tower at night": "Travel",
-        "Red sports car parked on a street": "Vehicles",
-        "Laptop computer on a desk": "Objects",
-        "A wooden table in a room": "Objects",
-        "Mountain sunset over the ocean": "Nature",
-        "A fire with smoke and burning paper": "Nature",
-        "A photo of flames in a fireplace": "Nature",
-        "An invoice document with totals and text": "Documents",
-        "A screenshot of an Amazon order page": "Documents",
-        "A birthday cake with candles": "Food",
-        "A blue sofa in a living room": "Objects",
-        "Clouds over a grassy field": "Nature",
-        "A guitar leaning against a wall": "Objects",
-        "A red geometric background pattern": "Art",
-        "Aurora lights over a dark sky": "Nature",
+        "Pepperoni pizza on a table": "Pepperoni Pizza",
+        "Golden retriever running on a beach": "Golden Retrievers",
+        "Eiffel Tower at night": "Eiffel Tower",
+        "Red sports car parked on a street": "Sports Cars",
+        "Laptop computer on a desk": "Laptops",
+        "A wooden table in a room": "Tables",
+        "Mountain sunset over the ocean": "Mountain Sunsets",
+        "A fire with smoke and burning paper": "Fire",
+        "A photo of flames in a fireplace": "Fire",
+        "An invoice document with totals and text": "Invoices",
+        "A screenshot of an Amazon order page": "Amazon Orders",
+        "A birthday cake with candles": "Birthday Cakes",
+        "A blue sofa in a living room": "Sofas",
+        "Clouds over a grassy field": "Clouds",
+        "A guitar leaning against a wall": "Guitars",
+        "A red geometric background pattern": "Geometric Patterns",
+        "Aurora lights over a dark sky": "Aurora",
     }
 
     for caption, expected in cases.items():
-        assert (
-            service.assign_category(
-                caption=caption,
-                concepts=[],
-                original_filename="IMG_1.jpg",
-                status=AnalysisStatus.RECOGNIZED,
-                mode=AnalysisMode.RENAME_SORT,
-            )
-            == expected
-        )
+        assert assign(caption) == expected
 
 
 def test_screenshots_are_not_a_top_level_category() -> None:
-    assert "Screenshots" not in CATEGORY_NAMES
+    assert assign("A screenshot of an Amazon order page") != "Screenshots"
 
 
 def test_fire_images_do_not_go_to_documents() -> None:
-    service = CategoryService()
-
     assert (
-        service.assign_category(
+        CategoryService().assign_category(
             caption="A fire with flames and smoke burning a piece of paper",
             concepts=["fire", "paper", "smoke"],
             original_filename="IMG_9999.jpg",
             status=AnalysisStatus.RECOGNIZED,
             mode=AnalysisMode.RENAME_SORT,
         )
-        == "Nature"
+        == "Fire"
     )
 
 
-def test_vague_recognized_content_does_not_fallback_to_objects() -> None:
-    service = CategoryService()
+def test_vague_recognized_content_becomes_unsorted() -> None:
+    assert assign("Blurry dark image") == UNSORTED_CATEGORY
 
-    assert (
-        service.assign_category(
-            caption="Blurry dark image",
-            concepts=[],
-            original_filename="IMG_0001.jpg",
-            status=AnalysisStatus.RECOGNIZED,
-            mode=AnalysisMode.RENAME_SORT,
-        )
-        == "Other"
-    )
+
+def test_dynamic_categories_are_assigned_after_batch_analysis(tmp_path: Path) -> None:
+    items = [
+        ImageItem(source_path=tmp_path / "dog1.jpg", ai_caption="Golden retriever on beach"),
+        ImageItem(source_path=tmp_path / "dog2.jpg", ai_caption="Golden retriever running"),
+        ImageItem(source_path=tmp_path / "pizza.jpg", ai_caption="Pepperoni pizza on table"),
+        ImageItem(source_path=tmp_path / "fire.jpg", ai_caption="Fire and smoke outside"),
+    ]
+    for item in items:
+        item.status = AnalysisStatus.RECOGNIZED
+        item.proposed_base_name = item.ai_caption.lower().replace(" ", "_")
+
+    CategoryService().assign_dynamic_categories(items, AnalysisMode.RENAME_SORT)
+
+    assert [item.proposed_category for item in items] == [
+        "Golden Retrievers",
+        "Golden Retrievers",
+        "Pepperoni Pizza",
+        "Fire",
+    ]
 
 
 def test_loader_discovers_supported_images_recursively(tmp_path: Path, make_image) -> None:

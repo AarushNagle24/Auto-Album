@@ -19,8 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from image_sorter.config.settings import CATEGORY_NAMES
 from image_sorter.models.image_item import AnalysisMode, ImageItem
+from image_sorter.services.categories import CategoryService, UNSORTED_CATEGORY
 from image_sorter.services.collision_resolver import CollisionResolver
 
 
@@ -36,6 +36,7 @@ class PreviewView(QWidget):
         self.mode = AnalysisMode.RENAME_SORT
         self.selected_item: ImageItem | None = None
         self.collision_resolver = CollisionResolver()
+        self.category_service = CategoryService()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
@@ -115,7 +116,7 @@ class PreviewView(QWidget):
         current = self.current_folder()
         self.folder_list.clear()
         counts = Counter(self._folder_for(item) for item in self.items)
-        ordered = ["Root"] if self.mode is AnalysisMode.RENAME_ONLY else CATEGORY_NAMES
+        ordered = ["Root"] if self.mode is AnalysisMode.RENAME_ONLY else self._ordered_folders(counts)
         for folder in ordered:
             count = counts.get(folder, 0)
             if count:
@@ -155,7 +156,7 @@ class PreviewView(QWidget):
         for index, item in enumerate(visible):
             from image_sorter.ui.image_card import ImageCard
 
-            card = ImageCard(item)
+            card = ImageCard(item, available_categories=self.category_service.available_categories(self.items))
             card.selected.connect(self._select_item)
             card.rename_requested.connect(self._rename_item)
             card.move_requested.connect(self._move_item)
@@ -170,13 +171,13 @@ class PreviewView(QWidget):
     def current_folder(self) -> str:
         item = self.folder_list.currentItem()
         if item is None:
-            return "Root" if self.mode is AnalysisMode.RENAME_ONLY else "Unsorted"
+            return "Root" if self.mode is AnalysisMode.RENAME_ONLY else UNSORTED_CATEGORY
         return item.data(Qt.UserRole)
 
     def _folder_for(self, item: ImageItem) -> str:
         if self.mode is AnalysisMode.RENAME_ONLY:
             return "Root"
-        return item.proposed_category or "Other"
+        return item.proposed_category or UNSORTED_CATEGORY
 
     def _select_item(self, item: ImageItem) -> None:
         self.selected_item = item
@@ -230,3 +231,9 @@ class PreviewView(QWidget):
             f"{item.status.value}"
         )
 
+    def _ordered_folders(self, counts: Counter[str]) -> list[str]:
+        folders = [folder for folder in counts if folder != UNSORTED_CATEGORY]
+        folders.sort(key=lambda folder: (-counts[folder], folder.lower()))
+        if counts.get(UNSORTED_CATEGORY, 0):
+            folders.append(UNSORTED_CATEGORY)
+        return folders

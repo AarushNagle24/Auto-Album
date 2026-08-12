@@ -30,7 +30,7 @@ def test_analysis_pipeline_preserves_source_bytes(tmp_path: Path, make_image, re
 
     assert read_bytes(source) == before
     assert items[0].proposed_filename == "pepperoni_pizza.jpg"
-    assert items[0].proposed_category == "Food"
+    assert items[0].proposed_category == "Pepperoni Pizza"
     assert items[0].status in {AnalysisStatus.RECOGNIZED, AnalysisStatus.LOW_CONFIDENCE}
 
 
