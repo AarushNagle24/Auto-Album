@@ -12,6 +12,7 @@ A local AI-powered desktop application that intelligently renames and optionally
 - Choose between **Rename + Sort** and **Rename Only** modes.
 - Group similar images so related photos receive the same base name with `_1`, `_2`, `_3` numbering.
 - Generate specific folders from the analyzed image batch, such as `Golden Retrievers`, `Pepperoni Pizza`, `Fire`, `Amazon Orders`, or `Sports Cars`.
+- Merge related images into a shared theme folder when the batch shows they belong together, such as spiral galaxies and star clusters under `Space`.
 - Preview the complete proposed folder structure before export.
 - Edit proposed filenames, move images between folders, mark images as Unsorted, reset AI suggestions, and reanalyze individual images.
 - Export copies with `shutil.copy2()` while preserving original files and metadata where practical.

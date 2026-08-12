@@ -84,6 +84,31 @@ def test_dynamic_categories_are_assigned_after_batch_analysis(tmp_path: Path) ->
     ]
 
 
+def test_related_space_images_merge_into_space_folder(tmp_path: Path) -> None:
+    items = [
+        ImageItem(source_path=tmp_path / "galaxy.jpg", ai_caption="A spiral galaxy with bright stars"),
+        ImageItem(source_path=tmp_path / "cluster1.jpg", ai_caption="A globular star cluster in deep space"),
+        ImageItem(source_path=tmp_path / "cluster2.jpg", ai_caption="A colorful cluster in the night sky"),
+    ]
+    for item in items:
+        item.status = AnalysisStatus.RECOGNIZED
+        item.proposed_base_name = item.ai_caption.lower().replace(" ", "_")
+
+    CategoryService().assign_dynamic_categories(items, AnalysisMode.RENAME_SORT)
+
+    assert [item.proposed_category for item in items] == ["Space", "Space", "Space"]
+
+
+def test_single_space_image_can_stay_specific(tmp_path: Path) -> None:
+    item = ImageItem(source_path=tmp_path / "galaxy.jpg", ai_caption="A spiral galaxy with bright stars")
+    item.status = AnalysisStatus.RECOGNIZED
+    item.proposed_base_name = "spiral_galaxy_bright_stars"
+
+    CategoryService().assign_dynamic_categories([item], AnalysisMode.RENAME_SORT)
+
+    assert item.proposed_category == "Spiral Galaxies"
+
+
 def test_loader_discovers_supported_images_recursively(tmp_path: Path, make_image) -> None:
     nested = tmp_path / "nested"
     nested.mkdir()

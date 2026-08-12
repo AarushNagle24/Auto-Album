@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -33,6 +34,42 @@ PAGE_TOKENS = {"browser", "checkout", "order", "page", "screen", "screenshot", "
 FIRE_TOKENS = {"bonfire", "campfire", "fire", "flame", "smoke", "wildfire"}
 FIRE_OBJECT_HEADS = {"alarm", "engine", "extinguisher", "hydrant", "truck"}
 ABSTRACT_TOKENS = {"abstract", "background", "design", "geometric", "gradient", "pattern", "texture", "wallpaper"}
+SPACE_THEME_TOKENS = {
+    "asteroid",
+    "astronomy",
+    "comet",
+    "constellation",
+    "cosmic",
+    "cosmos",
+    "earth",
+    "galaxy",
+    "jupiter",
+    "lunar",
+    "mars",
+    "moon",
+    "nebula",
+    "orbit",
+    "planet",
+    "saturn",
+    "solar",
+    "space",
+    "star",
+    "supernova",
+    "telescope",
+    "universe",
+    "venus",
+}
+SPACE_THEME_PHRASES = {
+    ("black", "hole"),
+    ("galaxy", "cluster"),
+    ("globular", "cluster"),
+    ("milky", "way"),
+    ("night", "sky"),
+    ("open", "cluster"),
+    ("solar", "system"),
+    ("spiral", "galaxy"),
+    ("star", "cluster"),
+}
 FILENAME_NOISE_TOKENS = {
     "dcim",
     "dsc",
@@ -97,6 +134,7 @@ SUBJECT_HEAD_TOKENS = {
     "apartment",
     "architecture",
     "aurora",
+    "asteroid",
     "baby",
     "backpack",
     "bag",
@@ -127,9 +165,13 @@ SUBJECT_HEAD_TOKENS = {
     "city",
     "clock",
     "cloud",
+    "cluster",
     "coffee",
+    "comet",
     "computer",
+    "constellation",
     "cookie",
+    "cosmos",
     "couch",
     "cow",
     "cup",
@@ -148,6 +190,7 @@ SUBJECT_HEAD_TOKENS = {
     "fruit",
     "furniture",
     "garden",
+    "galaxy",
     "giraffe",
     "glass",
     "guitar",
@@ -175,6 +218,7 @@ SUBJECT_HEAD_TOKENS = {
     "mural",
     "museum",
     "noodle",
+    "nebula",
     "ocean",
     "painting",
     "palace",
@@ -183,6 +227,7 @@ SUBJECT_HEAD_TOKENS = {
     "phone",
     "piano",
     "pizza",
+    "planet",
     "plane",
     "portrait",
     "poster",
@@ -210,6 +255,7 @@ SUBJECT_HEAD_TOKENS = {
     "statue",
     "steak",
     "storm",
+    "star",
     "sunset",
     "sushi",
     "table",
@@ -217,12 +263,14 @@ SUBJECT_HEAD_TOKENS = {
     "taxi",
     "television",
     "temple",
+    "telescope",
     "tiger",
     "tower",
     "toy",
     "train",
     "tree",
     "truck",
+    "universe",
     "van",
     "vase",
     "wallet",
@@ -236,6 +284,7 @@ CONTEXT_ONLY_HEADS = CONTEXT_TOKENS - EVENT_HEADS
 SINGULAR_LABEL_HEADS = {
     "architecture",
     "aurora",
+    "cosmos",
     "bread",
     "chicken",
     "coffee",
@@ -255,13 +304,23 @@ PLURAL_OVERRIDES = {
     "child": "Children",
     "deer": "Deer",
     "fish": "Fish",
+    "nebula": "Nebulae",
     "glass": "Glassware",
     "man": "People",
     "person": "People",
     "sheep": "Sheep",
     "woman": "People",
 }
-PROPER_ENTITY_PHRASES = {("eiffel", "tower")}
+SUBJECT_PHRASES = {
+    ("black", "hole"),
+    ("galaxy", "cluster"),
+    ("globular", "cluster"),
+    ("open", "cluster"),
+    ("solar", "system"),
+    ("spiral", "galaxy"),
+    ("star", "cluster"),
+}
+PROPER_ENTITY_PHRASES = {("eiffel", "tower"), ("milky", "way")}
 
 
 @dataclass(frozen=True)
@@ -297,6 +356,7 @@ class CategoryService:
             return
 
         candidates: dict[int, CategoryCandidate] = {}
+        theme_categories: dict[int, str] = {}
         for item in items:
             if item.status.export_as_unsorted:
                 candidates[id(item)] = CategoryCandidate(UNSORTED_CATEGORY, "")
@@ -307,11 +367,19 @@ class CategoryService:
                 extra=[item.proposed_base_name or "", item.original_filename],
             )
             candidates[id(item)] = self._candidate_from_tokens(tokens, item.status)
+            theme = self._theme_from_tokens(tokens)
+            if theme:
+                theme_categories[id(item)] = theme
+
+        theme_counts = Counter(theme_categories.values())
 
         for item in items:
             if item.manually_moved:
                 continue
             category = candidates[id(item)].label
+            theme = theme_categories.get(id(item))
+            if theme and theme_counts[theme] >= 2:
+                category = theme
             item.proposed_category = category
             item.ai_category = category
 
@@ -366,6 +434,19 @@ class CategoryService:
                 return CategoryCandidate(self._label_for_phrase([token]), token)
         return CategoryCandidate(UNSORTED_CATEGORY, "")
 
+    def _theme_from_tokens(self, tokens: list[str]) -> str | None:
+        token_set = set(tokens)
+        if self._is_space_theme(token_set):
+            return "Space"
+        return None
+
+    def _is_space_theme(self, tokens: set[str]) -> bool:
+        if tokens & SPACE_THEME_TOKENS:
+            return True
+        if "cluster" in tokens and {"night", "sky"} <= tokens:
+            return True
+        return any(set(phrase) <= tokens for phrase in SPACE_THEME_PHRASES)
+
     def _abstract_candidate(self, tokens: list[str]) -> CategoryCandidate:
         token_set = set(tokens)
         if "geometric" in token_set and "pattern" in token_set:
@@ -411,7 +492,7 @@ class CategoryService:
 
     def _subject_phrase(self, tokens: list[str]) -> list[str]:
         token_set = set(tokens)
-        for phrase in PROPER_ENTITY_PHRASES:
+        for phrase in (*PROPER_ENTITY_PHRASES, *SUBJECT_PHRASES):
             if set(phrase) <= token_set:
                 return list(phrase)
 
