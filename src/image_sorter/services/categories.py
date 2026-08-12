@@ -34,6 +34,21 @@ PAGE_TOKENS = {"browser", "checkout", "order", "page", "screen", "screenshot", "
 FIRE_TOKENS = {"bonfire", "campfire", "fire", "flame", "smoke", "wildfire"}
 FIRE_OBJECT_HEADS = {"alarm", "engine", "extinguisher", "hydrant", "truck"}
 ABSTRACT_TOKENS = {"abstract", "background", "design", "geometric", "gradient", "pattern", "texture", "wallpaper"}
+GIFT_CARD_BRAND_TOKENS = {
+    "amazon",
+    "apple",
+    "google",
+    "itunes",
+    "netflix",
+    "play",
+    "playstation",
+    "roblox",
+    "spotify",
+    "steam",
+    "visa",
+    "xbox",
+}
+GIFT_CARD_TOKENS = {"card", "code", "voucher"}
 SPACE_THEME_TOKENS = {
     "asteroid",
     "astronomy",
@@ -154,6 +169,7 @@ SUBJECT_HEAD_TOKENS = {
     "cake",
     "camera",
     "candle",
+    "card",
     "car",
     "castle",
     "cat",
@@ -191,6 +207,7 @@ SUBJECT_HEAD_TOKENS = {
     "furniture",
     "garden",
     "galaxy",
+    "gift",
     "giraffe",
     "glass",
     "guitar",
@@ -314,6 +331,7 @@ PLURAL_OVERRIDES = {
 SUBJECT_PHRASES = {
     ("black", "hole"),
     ("galaxy", "cluster"),
+    ("gift", "card"),
     ("globular", "cluster"),
     ("open", "cluster"),
     ("solar", "system"),
@@ -419,6 +437,9 @@ class CategoryService:
             return self._abstract_candidate(tokens)
         if self._is_fire_scene(token_set):
             return CategoryCandidate("Fire", "fire")
+        gift_card = self._gift_card_candidate(token_set)
+        if gift_card:
+            return gift_card
         if self._is_page_or_document(token_set):
             return self._document_candidate(token_set)
         if token_set <= VAGUE_TOKENS:
@@ -446,6 +467,13 @@ class CategoryService:
         if "cluster" in tokens and {"night", "sky"} <= tokens:
             return True
         return any(set(phrase) <= tokens for phrase in SPACE_THEME_PHRASES)
+
+    def _gift_card_candidate(self, tokens: set[str]) -> CategoryCandidate | None:
+        if "gift" in tokens and (tokens & GIFT_CARD_TOKENS or tokens & GIFT_CARD_BRAND_TOKENS):
+            return CategoryCandidate("Gift Cards", "card")
+        if "voucher" in tokens and tokens & {"gift", "redeem", "store"}:
+            return CategoryCandidate("Gift Cards", "card")
+        return None
 
     def _abstract_candidate(self, tokens: list[str]) -> CategoryCandidate:
         token_set = set(tokens)

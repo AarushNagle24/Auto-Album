@@ -30,6 +30,7 @@ def test_category_assignment_creates_specific_dynamic_folders() -> None:
         "A photo of flames in a fireplace": "Fire",
         "An invoice document with totals and text": "Invoices",
         "A screenshot of an Amazon order page": "Amazon Orders",
+        "A Google Play gift card lying on a wooden table": "Gift Cards",
         "A birthday cake with candles": "Birthday Cakes",
         "A blue sofa in a living room": "Sofas",
         "Clouds over a grassy field": "Clouds",
@@ -107,6 +108,20 @@ def test_single_space_image_can_stay_specific(tmp_path: Path) -> None:
     CategoryService().assign_dynamic_categories([item], AnalysisMode.RENAME_SORT)
 
     assert item.proposed_category == "Spiral Galaxies"
+
+
+def test_gift_card_filename_is_not_sorted_as_table(tmp_path: Path) -> None:
+    item = ImageItem(
+        source_path=tmp_path / "table_google_play_gift.jpg",
+        ai_caption=None,
+        concepts=[],
+    )
+    item.status = AnalysisStatus.RECOGNIZED
+    item.proposed_base_name = "table_google_play_gift"
+
+    CategoryService().assign_dynamic_categories([item], AnalysisMode.RENAME_SORT)
+
+    assert item.proposed_category == "Gift Cards"
 
 
 def test_loader_discovers_supported_images_recursively(tmp_path: Path, make_image) -> None:
