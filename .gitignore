@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local application data
+.image-sorter-cache/
+*.local.toml
+local_settings.py
+
+# AI/model artifacts
+/models/
+model_cache/
+hf_cache/
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Generated images/exports
+Image Sorter Output/
+Sorted Images/
+exports/
+thumbnails/
+tmp/
+temp/
+
+# Builds
+build/
+dist/
+
+# IDE/editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
