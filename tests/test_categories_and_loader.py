@@ -124,6 +124,46 @@ def test_gift_card_filename_is_not_sorted_as_table(tmp_path: Path) -> None:
     assert item.proposed_category == "Gift Cards"
 
 
+def test_diagrams_are_not_split_by_described_subject(tmp_path: Path) -> None:
+    items = [
+        ImageItem(source_path=tmp_path / "diagram.jpg", ai_caption="A diagram of a computer system"),
+        ImageItem(source_path=tmp_path / "computer_diagram.jpg", ai_caption="A computer diagram with labeled parts"),
+        ImageItem(source_path=tmp_path / "network.jpg", ai_caption="A network flowchart with arrows"),
+    ]
+    for item in items:
+        item.status = AnalysisStatus.RECOGNIZED
+        item.proposed_base_name = item.ai_caption.lower().replace(" ", "_")
+
+    CategoryService().assign_dynamic_categories(items, AnalysisMode.RENAME_SORT)
+
+    assert [item.proposed_category for item in items] == ["Diagrams", "Diagrams", "Diagrams"]
+
+
+def test_charts_are_not_sorted_as_documents_or_averages(tmp_path: Path) -> None:
+    items = [
+        ImageItem(source_path=tmp_path / "bar.jpg", ai_caption="A bar chart showing average values"),
+        ImageItem(source_path=tmp_path / "doc_chart.jpg", ai_caption="A document with a bar chart of sales averages"),
+        ImageItem(source_path=tmp_path / "graph.jpg", ai_caption="A line graph with labeled data points"),
+    ]
+    for item in items:
+        item.status = AnalysisStatus.RECOGNIZED
+        item.proposed_base_name = item.ai_caption.lower().replace(" ", "_")
+
+    CategoryService().assign_dynamic_categories(items, AnalysisMode.RENAME_SORT)
+
+    assert [item.proposed_category for item in items] == ["Charts", "Charts", "Charts"]
+
+
+def test_weak_statistical_words_do_not_become_categories(tmp_path: Path) -> None:
+    item = ImageItem(source_path=tmp_path / "average_values.jpg", ai_caption="Average values and data labels")
+    item.status = AnalysisStatus.RECOGNIZED
+    item.proposed_base_name = "average_values"
+
+    CategoryService().assign_dynamic_categories([item], AnalysisMode.RENAME_SORT)
+
+    assert item.proposed_category == UNSORTED_CATEGORY
+
+
 def test_loader_discovers_supported_images_recursively(tmp_path: Path, make_image) -> None:
     nested = tmp_path / "nested"
     nested.mkdir()

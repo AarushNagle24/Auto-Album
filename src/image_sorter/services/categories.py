@@ -20,7 +20,6 @@ UNSORTED_CATEGORY = "Unsorted"
 DOCUMENT_TOKENS = {
     "book",
     "certificate",
-    "chart",
     "contract",
     "document",
     "email",
@@ -31,6 +30,41 @@ DOCUMENT_TOKENS = {
     "spreadsheet",
 }
 PAGE_TOKENS = {"browser", "checkout", "order", "page", "screen", "screenshot", "ui", "website"}
+DIAGRAM_TOKENS = {
+    "blueprint",
+    "diagram",
+    "flowchart",
+    "infographic",
+    "mindmap",
+    "schema",
+    "schematic",
+    "wireframe",
+}
+CHART_TOKENS = {
+    "chart",
+    "graph",
+    "histogram",
+    "plot",
+}
+CHART_STYLE_TOKENS = {"area", "bar", "bubble", "candlestick", "line", "pie", "scatter"}
+DATA_CONTEXT_TOKENS = {
+    "average",
+    "axis",
+    "comparison",
+    "data",
+    "dataset",
+    "figure",
+    "label",
+    "legend",
+    "metric",
+    "number",
+    "percentage",
+    "sales",
+    "series",
+    "statistic",
+    "total",
+    "value",
+}
 FIRE_TOKENS = {"bonfire", "campfire", "fire", "flame", "smoke", "wildfire"}
 FIRE_OBJECT_HEADS = {"alarm", "engine", "extinguisher", "hydrant", "truck"}
 ABSTRACT_TOKENS = {"abstract", "background", "design", "geometric", "gradient", "pattern", "texture", "wallpaper"}
@@ -97,6 +131,7 @@ FILENAME_NOISE_TOKENS = {
     "mov",
     "mp4",
     "png",
+    "sample",
     "screenshot",
     "wa",
 }
@@ -125,17 +160,33 @@ NON_SUBJECT_TOKENS = (
     LOW_VALUE_DESCRIPTORS
     | {
         "area",
+        "average",
+        "axis",
         "background",
         "border",
         "center",
+        "comparison",
+        "data",
+        "dataset",
         "desk",
+        "figure",
+        "label",
+        "legend",
+        "metric",
+        "number",
         "piece",
         "plate",
+        "percentage",
         "room",
+        "sales",
+        "series",
         "side",
+        "statistic",
         "street",
         "surface",
         "table",
+        "total",
+        "value",
         "wall",
     }
 )
@@ -440,6 +491,9 @@ class CategoryService:
         gift_card = self._gift_card_candidate(token_set)
         if gift_card:
             return gift_card
+        visual_info = self._visual_information_candidate(token_set)
+        if visual_info:
+            return visual_info
         if self._is_page_or_document(token_set):
             return self._document_candidate(token_set)
         if token_set <= VAGUE_TOKENS:
@@ -473,6 +527,15 @@ class CategoryService:
             return CategoryCandidate("Gift Cards", "card")
         if "voucher" in tokens and tokens & {"gift", "redeem", "store"}:
             return CategoryCandidate("Gift Cards", "card")
+        return None
+
+    def _visual_information_candidate(self, tokens: set[str]) -> CategoryCandidate | None:
+        if tokens & DIAGRAM_TOKENS:
+            return CategoryCandidate("Diagrams", "diagram")
+        if tokens & CHART_TOKENS:
+            return CategoryCandidate("Charts", "chart")
+        if (tokens & CHART_STYLE_TOKENS) and (tokens & DATA_CONTEXT_TOKENS):
+            return CategoryCandidate("Charts", "chart")
         return None
 
     def _abstract_candidate(self, tokens: list[str]) -> CategoryCandidate:
