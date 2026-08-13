@@ -166,6 +166,35 @@ def test_charts_are_not_sorted_as_documents_or_averages(tmp_path: Path) -> None:
     ]
 
 
+def test_short_chart_title_fragments_do_not_become_folders(tmp_path: Path) -> None:
+    chart = ImageItem(source_path=tmp_path / "pers.jpg", ai_caption="Pers with blue bars")
+    chart.status = AnalysisStatus.LOW_CONFIDENCE
+    chart.proposed_base_name = "bar_chart"
+
+    title_only = ImageItem(source_path=tmp_path / "pers_title.jpg", ai_caption="Pers")
+    title_only.status = AnalysisStatus.RECOGNIZED
+    title_only.proposed_base_name = "pers"
+
+    CategoryService().assign_dynamic_categories([chart, title_only], AnalysisMode.RENAME_SORT)
+
+    assert chart.proposed_category == "Charts"
+    assert title_only.proposed_category == UNSORTED_CATEGORY
+
+
+def test_repeated_unknown_subjects_can_still_form_dynamic_folder(tmp_path: Path) -> None:
+    items = [
+        ImageItem(source_path=tmp_path / "kayak1.jpg", ai_caption="Kayak on lake"),
+        ImageItem(source_path=tmp_path / "kayak2.jpg", ai_caption="Blue kayak in water"),
+    ]
+    for item in items:
+        item.status = AnalysisStatus.RECOGNIZED
+        item.proposed_base_name = item.ai_caption.lower().replace(" ", "_")
+
+    CategoryService().assign_dynamic_categories(items, AnalysisMode.RENAME_SORT)
+
+    assert [item.proposed_category for item in items] == ["Kayaks", "Kayaks"]
+
+
 def test_weak_statistical_words_do_not_become_categories(tmp_path: Path) -> None:
     item = ImageItem(source_path=tmp_path / "average_values.jpg", ai_caption="Average values and data labels")
     item.status = AnalysisStatus.RECOGNIZED

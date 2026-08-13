@@ -46,3 +46,16 @@ def test_uncertain_analysis_becomes_unsorted(tmp_path: Path, make_image) -> None
     assert items[0].status == AnalysisStatus.UNSORTED
     assert items[0].proposed_filename == "IMG_4001.jpg"
     assert items[0].proposed_category == "Unsorted"
+
+
+def test_short_chart_title_is_named_and_sorted_as_chart(tmp_path: Path, make_image) -> None:
+    source = make_image(tmp_path / "IMG_5001.jpg")
+    pipeline = AnalysisPipeline(
+        AppSettings(),
+        vision_model=MockVisionModel(VisionAnalysis("Pers with blue bars", ["bars"])),
+    )
+
+    items = pipeline.process_paths([source], AnalysisMode.RENAME_SORT)
+
+    assert items[0].proposed_filename == "bar_chart.jpg"
+    assert items[0].proposed_category == "Charts"

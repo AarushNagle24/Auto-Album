@@ -86,7 +86,7 @@ class VisionModelService:
             assert self.model is not None
             assert self._torch is not None
 
-            prompt = "<CAPTION>"
+            prompt = "<DETAILED_CAPTION>"
             inputs = self.processor(text=prompt, images=image, return_tensors="pt")
             inputs = {
                 key: value.to(self.device) if hasattr(value, "to") else value
@@ -98,7 +98,7 @@ class VisionModelService:
                     input_ids=inputs.get("input_ids"),
                     attention_mask=inputs.get("attention_mask"),
                     pixel_values=inputs.get("pixel_values"),
-                    max_new_tokens=48,
+                    max_new_tokens=96,
                     num_beams=1,
                     do_sample=False,
                     use_cache=False,

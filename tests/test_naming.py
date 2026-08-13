@@ -28,6 +28,21 @@ def test_realistic_caption_names_prioritize_subjects() -> None:
     assert service.base_name_from_analysis("Amazon order page screenshot", []) == "amazon_order_page"
 
 
+def test_visual_information_names_keep_content_type() -> None:
+    service = NamingService()
+
+    assert service.base_name_from_analysis("Pers with blue bars", []) == "bar_chart"
+    assert service.base_name_from_analysis("Savings by month with blue bars", []) == "bar_chart_saving_month"
+    assert (
+        service.base_name_from_analysis("A document with a bar chart of sales averages", [])
+        == "bar_chart_sale_average"
+    )
+    assert (
+        service.base_name_from_analysis("A computer diagram with labeled parts", [])
+        == "diagram_computer"
+    )
+
+
 def test_filename_sanitization_handles_reserved_and_illegal_names() -> None:
     assert sanitize_stem('CON<>:"/\\|?*.') == "con_file"
     assert sanitize_filename("Pizza: on table", extension=".png") == "pizza_on_table.png"

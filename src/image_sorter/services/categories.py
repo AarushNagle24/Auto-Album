@@ -92,6 +92,25 @@ DATA_CONTEXT_TOKENS = {
     "year",
     "yearly",
 }
+PHYSICAL_BAR_CONTEXT_TOKENS = {
+    "barbell",
+    "cage",
+    "chocolate",
+    "counter",
+    "door",
+    "gold",
+    "granola",
+    "handle",
+    "jail",
+    "metal",
+    "pub",
+    "restaurant",
+    "rod",
+    "soap",
+    "stool",
+    "window",
+    "wood",
+}
 FIRE_TOKENS = {"bonfire", "campfire", "fire", "flame", "smoke", "wildfire"}
 FIRE_OBJECT_HEADS = {"alarm", "engine", "extinguisher", "hydrant", "truck"}
 ABSTRACT_TOKENS = {"abstract", "background", "design", "geometric", "gradient", "pattern", "texture", "wallpaper"}
@@ -450,6 +469,7 @@ PROPER_ENTITY_PHRASES = {("eiffel", "tower"), ("milky", "way")}
 class CategoryCandidate:
     label: str
     head: str
+    strong: bool = True
 
 
 class CategoryService:
@@ -468,7 +488,8 @@ class CategoryService:
             return UNSORTED_CATEGORY
 
         tokens = self._tokens(caption=caption, concepts=concepts, extra=[original_filename])
-        return self._candidate_from_tokens(tokens, status).label
+        candidate = self._candidate_from_tokens(tokens, status)
+        return candidate.label if candidate.strong else UNSORTED_CATEGORY
 
     def assign_dynamic_categories(self, items: list[ImageItem], mode: AnalysisMode) -> None:
         if mode is AnalysisMode.RENAME_ONLY:
@@ -494,12 +515,16 @@ class CategoryService:
             if theme:
                 theme_categories[id(item)] = theme
 
+        label_counts = Counter(candidate.label for candidate in candidates.values())
         theme_counts = Counter(theme_categories.values())
 
         for item in items:
             if item.manually_moved:
                 continue
-            category = candidates[id(item)].label
+            candidate = candidates[id(item)]
+            category = candidate.label
+            if not candidate.strong and label_counts[category] < 2:
+                category = UNSORTED_CATEGORY
             theme = theme_categories.get(id(item))
             if theme and theme_counts[theme] >= 2:
                 category = theme
@@ -535,7 +560,7 @@ class CategoryService:
 
     def _candidate_from_tokens(self, tokens: list[str], status: AnalysisStatus) -> CategoryCandidate:
         token_set = set(tokens)
-        if not token_set or status is AnalysisStatus.LOW_CONFIDENCE:
+        if not token_set:
             return CategoryCandidate(UNSORTED_CATEGORY, "")
 
         if token_set & ABSTRACT_TOKENS:
@@ -550,7 +575,7 @@ class CategoryService:
             return visual_info
         if self._is_page_or_document(token_set):
             return self._document_candidate(token_set)
-        if token_set <= VAGUE_TOKENS:
+        if token_set <= VAGUE_TOKENS or status is AnalysisStatus.LOW_CONFIDENCE:
             return CategoryCandidate(UNSORTED_CATEGORY, "")
 
         phrase = self._subject_phrase(tokens)
@@ -558,10 +583,7 @@ class CategoryService:
             head = phrase[-1]
             return CategoryCandidate(self._label_for_phrase(phrase), head)
 
-        for token in tokens:
-            if token not in NON_SUBJECT_TOKENS:
-                return CategoryCandidate(self._label_for_phrase([token]), token)
-        return CategoryCandidate(UNSORTED_CATEGORY, "")
+        return self._fallback_candidate(tokens)
 
     def _theme_from_tokens(self, tokens: list[str]) -> str | None:
         token_set = set(tokens)
@@ -590,7 +612,12 @@ class CategoryService:
             return CategoryCandidate("Charts", "chart")
         if (tokens & CHART_STYLE_TOKENS) and (tokens & DATA_CONTEXT_TOKENS):
             return CategoryCandidate("Charts", "chart")
+        if self._looks_like_chart_bars(tokens):
+            return CategoryCandidate("Charts", "chart")
         return None
+
+    def _looks_like_chart_bars(self, tokens: set[str]) -> bool:
+        return "bar" in tokens and not bool(tokens & PHYSICAL_BAR_CONTEXT_TOKENS)
 
     def _abstract_candidate(self, tokens: list[str]) -> CategoryCandidate:
         token_set = set(tokens)
@@ -635,6 +662,19 @@ class CategoryService:
     def _is_fire_scene(self, tokens: set[str]) -> bool:
         return bool(tokens & FIRE_TOKENS) and not bool(tokens & FIRE_OBJECT_HEADS)
 
+    def _fallback_candidate(self, tokens: list[str]) -> CategoryCandidate:
+        for token in tokens:
+            if self._safe_unknown_subject(token):
+                return CategoryCandidate(self._label_for_phrase([token]), token, strong=False)
+        return CategoryCandidate(UNSORTED_CATEGORY, "")
+
+    def _safe_unknown_subject(self, token: str) -> bool:
+        if token in NON_SUBJECT_TOKENS:
+            return False
+        if len(token) < 5:
+            return False
+        return token.isalpha()
+
     def _subject_phrase(self, tokens: list[str]) -> list[str]:
         token_set = set(tokens)
         for phrase in (*PROPER_ENTITY_PHRASES, *SUBJECT_PHRASES):
@@ -666,6 +706,8 @@ class CategoryService:
         for index, token in enumerate(tokens):
             if token in SUBJECT_HEAD_TOKENS and token not in CONTEXT_ONLY_HEADS:
                 return index
+        if any(self._safe_unknown_subject(token) for token in tokens):
+            return None
         for index, token in enumerate(tokens):
             if token in SUBJECT_HEAD_TOKENS:
                 return index

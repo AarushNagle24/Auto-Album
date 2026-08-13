@@ -94,6 +94,7 @@ FILLER_WORDS = {
     "other",
     "area",
     "areas",
+    "per",
 }
 
 SYNONYM_MAP = {
@@ -198,6 +199,125 @@ COLOR_TOKENS = {
     "silver",
     "white",
     "yellow",
+}
+
+DIAGRAM_TOKENS = {
+    "blueprint",
+    "diagram",
+    "flowchart",
+    "infographic",
+    "mindmap",
+    "schema",
+    "schematic",
+    "wireframe",
+}
+
+CHART_TOKENS = {
+    "chart",
+    "graph",
+    "histogram",
+    "plot",
+}
+
+CHART_STYLE_TOKENS = {"area", "bar", "bubble", "candlestick", "line", "pie", "scatter"}
+
+CHART_CONTEXT_TOKENS = {
+    "annual",
+    "average",
+    "axis",
+    "budget",
+    "category",
+    "comparison",
+    "cost",
+    "count",
+    "data",
+    "dataset",
+    "day",
+    "distribution",
+    "expense",
+    "figure",
+    "grade",
+    "growth",
+    "income",
+    "label",
+    "legend",
+    "metric",
+    "month",
+    "monthly",
+    "number",
+    "percent",
+    "percentage",
+    "population",
+    "price",
+    "profit",
+    "quarterly",
+    "rate",
+    "revenue",
+    "sale",
+    "saving",
+    "score",
+    "series",
+    "statistic",
+    "time",
+    "total",
+    "trend",
+    "value",
+    "week",
+    "year",
+    "yearly",
+}
+
+PHYSICAL_BAR_CONTEXT_TOKENS = {
+    "barbell",
+    "cage",
+    "chocolate",
+    "counter",
+    "door",
+    "gold",
+    "granola",
+    "handle",
+    "jail",
+    "metal",
+    "pub",
+    "restaurant",
+    "rod",
+    "soap",
+    "stool",
+    "window",
+    "wood",
+}
+
+VISUAL_INFO_LOW_VALUE_TOKENS = {
+    "axis",
+    "blue",
+    "data",
+    "document",
+    "figure",
+    "gray",
+    "green",
+    "grey",
+    "label",
+    "legend",
+    "metric",
+    "number",
+    "orange",
+    "percent",
+    "percentage",
+    "point",
+    "red",
+    "series",
+    "statistic",
+    "value",
+    "white",
+}
+
+DIAGRAM_LOW_VALUE_TOKENS = {
+    "arrow",
+    "component",
+    "label",
+    "labeled",
+    "part",
+    "system",
 }
 
 FOOD_TOKENS = {
@@ -396,6 +516,10 @@ class NamingService:
             return []
 
         concrete = [token for token in tokens if token not in VAGUE_TOKENS]
+        visual_tokens = self._visual_information_name_tokens(concrete)
+        if visual_tokens:
+            return visual_tokens
+
         has_subject = any(token in SUBJECT_TOKENS for token in concrete)
         food_present = bool(set(concrete) & FOOD_TOKENS)
         people_present = bool({"people", "person", "man", "woman", "child", "family"} & set(concrete))
@@ -425,6 +549,58 @@ class NamingService:
 
         filtered = self._prefer_subject_context_order(unique_preserving_order(filtered))
         return filtered or unique_preserving_order(concrete)
+
+    def _visual_information_name_tokens(self, tokens: list[str]) -> list[str]:
+        token_set = set(tokens)
+        if token_set & DIAGRAM_TOKENS:
+            return self._diagram_name_tokens(tokens)
+        if (
+            token_set & CHART_TOKENS
+            or ((token_set & CHART_STYLE_TOKENS) and (token_set & CHART_CONTEXT_TOKENS))
+            or self._looks_like_chart_bars(token_set)
+        ):
+            return self._chart_name_tokens(tokens)
+        return []
+
+    def _diagram_name_tokens(self, tokens: list[str]) -> list[str]:
+        result = ["diagram"]
+        for token in tokens:
+            if token in DIAGRAM_TOKENS | DIAGRAM_LOW_VALUE_TOKENS | COLOR_TOKENS | GENERIC_NAME_TOKENS:
+                continue
+            if token in ACTION_TOKENS:
+                continue
+            if len(token) <= 3:
+                continue
+            if token not in result:
+                result.append(token)
+            if len(result) >= 4:
+                break
+        return result
+
+    def _chart_name_tokens(self, tokens: list[str]) -> list[str]:
+        token_set = set(tokens)
+        result: list[str] = []
+        for style in ("bar", "line", "pie", "scatter", "area", "bubble", "histogram"):
+            if style in token_set:
+                result.append(style)
+                break
+        result.append("chart")
+
+        for token in tokens:
+            if token in CHART_TOKENS | CHART_STYLE_TOKENS | VISUAL_INFO_LOW_VALUE_TOKENS:
+                continue
+            if token in COLOR_TOKENS | GENERIC_NAME_TOKENS | ACTION_TOKENS:
+                continue
+            if len(token) <= 3:
+                continue
+            if token not in result:
+                result.append(token)
+            if len(result) >= 4:
+                break
+        return result
+
+    def _looks_like_chart_bars(self, tokens: set[str]) -> bool:
+        return "bar" in tokens and not bool(tokens & PHYSICAL_BAR_CONTEXT_TOKENS)
 
     def _prefer_subject_context_order(self, tokens: list[str]) -> list[str]:
         if not tokens:
