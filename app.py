@@ -190,55 +190,182 @@ def _apply_light_style() -> None:
         <style>
         :root {
             color-scheme: light;
+            --app-bg: #f5f5f7;
+            --surface: #ffffff;
+            --surface-soft: #fbfbfd;
+            --text-main: #1d1d1f;
+            --text-muted: #6e6e73;
+            --border-soft: #d8dce3;
+            --border-hairline: rgba(60, 60, 67, 0.18);
+            --accent: #007aff;
+            --accent-hover: #0069d9;
+            --shadow-soft: 0 12px 30px rgba(15, 23, 42, 0.08);
+            --shadow-hairline: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+        html, body, [class*="css"] {
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+                "Segoe UI", sans-serif;
         }
         .stApp {
-            background: #f8fafc;
-            color: #172033;
+            background:
+                linear-gradient(180deg, #ffffff 0%, var(--app-bg) 280px, var(--app-bg) 100%);
+            color: var(--text-main);
+        }
+        [data-testid="stHeader"] {
+            background: rgba(245, 245, 247, 0.84);
+            backdrop-filter: blur(18px);
+        }
+        .block-container {
+            max-width: 1180px;
+            padding-top: 2.25rem;
+            padding-bottom: 4rem;
+        }
+        p, li, span, label {
+            color: var(--text-main);
         }
         h1, h2, h3 {
             letter-spacing: 0;
+            color: var(--text-main);
         }
         h1 {
-            margin-bottom: 0.15rem;
+            margin-bottom: 0.1rem;
+            font-size: clamp(2.15rem, 5vw, 3.35rem);
+            line-height: 1.04;
+            font-weight: 720;
+        }
+        h2, h3 {
+            font-weight: 650;
+        }
+        div[data-testid="stCaptionContainer"] p {
+            color: var(--text-muted);
+            font-size: 0.98rem;
+            line-height: 1.45;
         }
         [data-testid="stFileUploader"] {
-            padding: 0.25rem 0 0.5rem;
+            padding: 0.15rem 0 0.5rem;
+        }
+        [data-testid="stFileUploaderDropzone"] {
+            background: var(--surface-soft) !important;
+            border: 1px dashed #c9d0dc !important;
+            border-radius: 8px !important;
+            min-height: 5.75rem !important;
+            transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+        }
+        [data-testid="stFileUploaderDropzone"]:hover {
+            border-color: var(--accent) !important;
+            background: #ffffff !important;
+            box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.08);
         }
         [data-testid="stFileChip"] {
-            background: #ffffff !important;
-            border: 1px solid #e5e7eb;
+            background: var(--surface) !important;
+            border: 1px solid var(--border-hairline);
             border-radius: 8px !important;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+            box-shadow: var(--shadow-hairline);
         }
         [data-testid="stFileChip"] > div:first-child {
-            border: 1px solid #dbe3ef;
+            border: 1px solid var(--border-soft);
             border-radius: 6px !important;
-            background-color: #f8fafc !important;
+            background-color: var(--surface-soft) !important;
         }
         [data-testid="stMetric"] {
-            background: #ffffff;
-            border: 1px solid #e5e7eb;
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid var(--border-hairline);
             border-radius: 8px;
-            padding: 0.75rem 0.9rem;
+            padding: 0.85rem 1rem;
+            box-shadow: var(--shadow-hairline);
+        }
+        [data-testid="stMetricLabel"] p {
+            color: var(--text-muted);
+            font-size: 0.83rem;
+        }
+        [data-testid="stMetricValue"] {
+            color: var(--text-main);
+            font-weight: 650;
         }
         .privacy-note {
             display: inline-block;
-            margin: 0.35rem 0 1rem;
-            padding: 0.5rem 0.7rem;
-            background: #eef6ff;
-            border: 1px solid #d6e8ff;
+            margin: 0.55rem 0 1.15rem;
+            padding: 0.42rem 0.65rem;
+            background: rgba(0, 122, 255, 0.08);
+            border: 1px solid rgba(0, 122, 255, 0.16);
             border-radius: 8px;
-            color: #24507a;
-            font-size: 0.92rem;
+            color: #1f5f9f;
+            font-size: 0.9rem;
+            line-height: 1.25;
         }
         [data-testid="stImage"] img {
-            border: 1px solid #e5e7eb;
+            border: 1px solid var(--border-hairline);
             border-radius: 6px;
-            background: #f8fafc;
+            background: var(--surface-soft);
+            object-fit: cover;
         }
         [data-testid="stVerticalBlockBorderWrapper"] {
+            background: rgba(255, 255, 255, 0.86);
+            border: 1px solid var(--border-hairline);
+            border-radius: 8px;
+            box-shadow: var(--shadow-hairline);
+        }
+        [data-testid="stExpander"] {
+            background: rgba(255, 255, 255, 0.82);
+            border: 1px solid var(--border-hairline);
+            border-radius: 8px;
+            box-shadow: var(--shadow-hairline);
+            overflow: hidden;
+        }
+        [data-testid="stExpander"] details {
+            border: 0;
+        }
+        [data-testid="stButton"] > button,
+        [data-testid="stDownloadButton"] > button {
+            border-radius: 8px;
+            border: 1px solid var(--border-hairline);
             background: #ffffff;
-            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+            color: var(--text-main);
+            font-weight: 600;
+            min-height: 2.65rem;
+            box-shadow: var(--shadow-hairline);
+            transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+        }
+        [data-testid="stButton"] > button:hover,
+        [data-testid="stDownloadButton"] > button:hover {
+            border-color: rgba(0, 122, 255, 0.38);
+            background: #fbfdff;
+            transform: translateY(-1px);
+        }
+        [data-testid="stButton"] > button[kind="primary"],
+        [data-testid="stDownloadButton"] > button[kind="primary"] {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: #ffffff;
+        }
+        [data-testid="stButton"] > button[kind="primary"]:hover,
+        [data-testid="stDownloadButton"] > button[kind="primary"]:hover {
+            background: var(--accent-hover);
+            border-color: var(--accent-hover);
+        }
+        [data-testid="stRadio"] {
+            background: rgba(118, 118, 128, 0.10);
+            border: 1px solid var(--border-hairline);
+            border-radius: 8px;
+            padding: 0.35rem 0.45rem;
+            width: fit-content;
+        }
+        [data-testid="stDataFrame"] {
+            border: 1px solid var(--border-hairline);
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: var(--shadow-hairline);
+        }
+        input, textarea {
+            border-radius: 8px !important;
+            border-color: var(--border-hairline) !important;
+        }
+        hr {
+            border-color: rgba(60, 60, 67, 0.12);
+            margin: 1.65rem 0;
+        }
+        .element-container:has([data-testid="stImage"]) + .element-container div[data-testid="stMarkdownContainer"] p {
+            margin-bottom: 0;
         }
         </style>
         """,
@@ -550,10 +677,10 @@ def _render_preview_card(item: ProcessedImage) -> None:
         else:
             st.write("Preview unavailable")
         st.caption("Previous name")
-        st.text(_shorten_middle(item.original_name))
+        st.write(_shorten_middle(item.original_name))
         st.caption("New name")
-        st.text(_shorten_middle(item.final_name))
-        st.caption(f"Folder: {folder}")
+        st.write(_shorten_middle(item.final_name))
+        st.caption(f"Folder · {folder}")
 
 
 def _shorten_middle(value: str, limit: int = 42) -> str:
