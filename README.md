@@ -1,215 +1,87 @@
 # Image Sorter
 
-A local AI-powered desktop application that intelligently renames and optionally organizes image collections without modifying the original files.
+Image Sorter is a local Streamlit application that analyzes uploaded images with local AI models, proposes descriptive filenames, optionally sorts copies into folders, previews the complete result, and exports the processed copies.
 
-**Image Sorter never modifies original images.** Originals are read-only inputs. Export creates renamed and optionally sorted copies only after the user reviews the proposed plan and clicks **Export Copies**.
+Image Sorter never renames, moves, edits, overwrites, or deletes your original images. Uploaded image bytes are treated as immutable input. ZIP and local-folder exports write new copies from the original bytes so JPEGs and other images are not recompressed just because they were renamed.
 
-## Features
+## What Image Sorter Does
 
-- Add individual images, folders, recursive folders, or drag-and-drop inputs.
-- Analyze images locally with the default `microsoft/Florence-2-base` vision model.
-- Rename images with short, filesystem-safe descriptive filenames.
-- Choose between **Rename + Sort** and **Rename Only** modes.
-- Group similar images so related photos receive the same base name with `_1`, `_2`, `_3` numbering.
-- Generate specific folders from the analyzed image batch, such as `Golden Retrievers`, `Pepperoni Pizza`, `Fire`, `Amazon Orders`, or `Sports Cars`.
-- Merge related images into a shared theme folder when the batch shows they belong together, such as spiral galaxies and star clusters under `Space`.
-- Preview the complete proposed folder structure before export.
-- Edit proposed filenames, move images between folders, mark images as Unsorted, reset AI suggestions, and reanalyze individual images.
-- Export copies with `shutil.copy2()` while preserving original files and metadata where practical.
-- Detect and safely resolve duplicate destination filenames without overwriting existing files.
-- Use CUDA automatically when available, with CPU fallback.
+- Upload many images at once.
+- Generate local BLIP captions with `Salesforce/blip-image-captioning-base`.
+- Generate local CLIP image embeddings with `openai/clip-vit-base-patch32`.
+- Create short, readable, filesystem-safe filenames.
+- Group similar images with deterministic numeric suffixes.
+- Create folder names dynamically from the analyzed captions in the current upload batch.
+- Choose either **Rename images only** or **Rename and sort into folders**.
+- Send uncertain images to `unsorted` and preserve their original filenames.
+- Preview folders, thumbnails, original names, new names, and AI descriptions.
+- Manually edit filenames and folders before export.
+- Export as a ZIP, or export copies to a local folder when running locally.
 
-## Screenshots
-
-Screenshot placeholder:
-
-```text
-assets/screenshots/import.png
-assets/screenshots/preview.png
-```
-
-## Demo GIF
-
-Demo GIF placeholder:
-
-```text
-assets/demo.gif
-```
-
-## How It Works
-
-```text
-Source Image
-    -> Image Loader and EXIF orientation correction
-    -> VisionModelService
-    -> RecognitionQualityService
-    -> NamingService
-    -> CategoryService
-    -> SimilarityService
-    -> CollisionResolver
-    -> Preview
-    -> ExportService copies originals into the selected destination
-```
-
-The model output is never used directly as a filesystem path. Captions and concepts are passed through deterministic sanitization and collision resolution first.
-
-## AI Model
-
-The default model is:
-
-```text
-microsoft/Florence-2-base
-```
-
-The model is loaded through Hugging Face Transformers and runs locally through PyTorch. If the model is not already downloaded, the app prompts before downloading it into the user's local model cache.
-
-For clone-and-run development, `scripts/setup_windows.ps1` downloads the model during setup so the app does not need to ask on first analysis.
-
-## Privacy
-
-Image Sorter is local-first. It does not upload images, thumbnails, filenames, captions, or export plans to hosted AI services. No OpenAI, Gemini, Claude, or other hosted AI APIs are used.
+No OpenAI, Gemini, Anthropic, or other paid/cloud AI API is required.
 
 ## Installation
 
 Python 3.11 or newer is required.
 
-Recommended Windows setup:
-
-```powershell
-.\scripts\setup_windows.ps1
-```
-
-That script creates a virtual environment, installs all Python runtime dependencies, and downloads the default local Florence-2 model into the Hugging Face cache. After it finishes, launching the app should not ask the user to install more Python packages.
-
-To skip the up-front model download:
-
-```powershell
-.\scripts\setup_windows.ps1 -SkipModelDownload
-```
-
-Manual setup:
-
-```powershell
+```bash
+git clone <your-repo-url>
+cd image-sorter
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -e .[dev]
-python .\scripts\prefetch_model.py --device cpu
 ```
 
-PyTorch installation can vary by machine. For CUDA builds, use the PyTorch install command that matches your GPU and driver from the official PyTorch selector.
+Windows:
 
-## GPU Support
+```bash
+.venv\Scripts\activate
+```
 
-Image Sorter checks:
+macOS/Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Run the app:
+
+```bash
+streamlit run app.py
+```
+
+The Hugging Face models download automatically the first time they are used. Expect roughly 1 to 2 GB of local model cache usage depending on the installed Transformers/PyTorch cache contents.
+
+## GPU and CPU Support
+
+Image Sorter automatically uses CUDA when PyTorch detects it:
 
 ```python
-torch.cuda.is_available()
+device = "cuda" if torch.cuda.is_available() else "cpu"
 ```
 
-When CUDA is available and the device mode is Automatic, inference runs on the GPU. The Settings dialog shows the detected device.
+A GPU is not required. CPU inference works, but large uploads will be slower. The app processes images sequentially and uses resized copies only for model inference; exported files are written from the original upload bytes.
 
-## CPU Support
+## Privacy
 
-A GPU is not required. CPU inference works, but Florence-2 analysis can be much slower on large batches.
+Your images are analyzed locally and the original files are never modified by Image Sorter. The application does not send images to external AI providers.
 
-## Development Setup
+## Export Options
 
-Run the application:
+ZIP export is always available from the browser and preserves the preview folder structure.
 
-```powershell
-python -m image_sorter.main
-```
-
-Run tests:
-
-```powershell
-python -m pytest
-```
-
-The unit tests mock AI inference and do not download the model.
-
-## Building Windows EXE
-
-The project uses PyInstaller with an initial `onedir` build. The model is not embedded in the executable.
-
-```powershell
-.\scripts\build_windows.ps1
-```
-
-Expected output:
-
-```text
-dist/
-    ImageSorter/
-        ImageSorter.exe
-```
+Local folder export is intended for locally hosted Streamlit. Browser security prevents a web app from opening a native folder picker reliably across environments, so Image Sorter provides a destination path field. The destination is validated and created if needed. Existing files are never overwritten silently; numeric suffixes are added when needed.
 
 ## Testing
 
-Current tests cover:
+Run:
 
-- Source protection and byte-for-byte original preservation.
-- Safe export copies.
-- Destination collision handling.
-- Filename sanitization.
-- Similar image grouping and numbering.
-- Unsorted behavior in both modes.
-- Dynamic category generation.
-- Recursive image discovery.
-- Missing source files.
-- Manual preview rename, move, unsorted, and reset behavior.
-- Export cancellation.
-
-## Architecture
-
-```text
-src/image_sorter/
-    main.py
-    config/
-    models/
-    services/
-    ui/
-    workers/
-    utils/
-tests/
-assets/
-scripts/
-.github/workflows/
+```bash
+pytest
 ```
 
-Key services:
-
-- `VisionModelService`: local Florence-2 loading and inference.
-- `NamingService`: deterministic safe filename generation.
-- `CategoryService`: batch-derived folder generation from captions, concepts, and proposed names.
-- `SimilarityService`: perceptual and semantic grouping.
-- `CollisionResolver`: preview and destination filename collision handling.
-- `ExportService`: copy-only export. It never renames, moves, deletes, or modifies source files.
-
-## Folder Structure
-
-The application keeps original and proposed state separate:
-
-```text
-source_path          original read-only file
-original_filename   original file name
-proposed_filename   editable export copy name
-proposed_category   editable export folder
-status              Recognized, Low Confidence, Unsorted, Failed, or Unsupported
-```
-
-## Limitations
-
-- First local model download can be large and slow.
-- CPU inference may be slow for hundreds or thousands of files.
-- HEIC and HEIF support depends on Pillow and `pillow-heif` support on the target machine.
-- Florence-style captioning does not provide a calibrated universal confidence percentage, so the app uses recognition status labels instead.
-
-## Future Improvements
-
-- Multi-select folder moves.
-- Undo stack for preview edits.
-- More detailed download progress from Hugging Face.
-- Optional custom model selection profiles.
-- Better virtualization for very large preview grids.
+Tests cover filename sanitization, duplicate numbering, dynamic folder assignment, unsorted behavior, similarity grouping, ZIP structure, original-byte preservation, invalid images, local export collision safety, and manual preview corrections.

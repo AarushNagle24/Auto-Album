@@ -1,24 +1,9 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
-from PIL import Image
-import pytest
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
-
-@pytest.fixture
-def make_image():
-    def _make_image(path: Path, color: tuple[int, int, int] = (40, 120, 200)) -> Path:
-        image = Image.new("RGB", (64, 48), color)
-        image.save(path)
-        return path
-
-    return _make_image
-
-
-@pytest.fixture
-def read_bytes():
-    def _read_bytes(path: Path) -> bytes:
-        return path.read_bytes()
-
-    return _read_bytes
