@@ -1,2 +1,2 @@
-"""Utility helpers for Image Sorter."""
+"""Utility helpers for Auto Album."""
 

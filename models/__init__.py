@@ -1,2 +1,2 @@
-"""Local AI model wrappers for Image Sorter."""
+"""Local AI model wrappers for Auto Album."""
 

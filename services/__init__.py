@@ -1,2 +1,2 @@
-"""Service layer for Image Sorter."""
+"""Service layer for Auto Album."""
 

@@ -9,7 +9,7 @@ description = "A local Streamlit app for AI-assisted image renaming and copy-onl
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "Image Sorter Contributors" }]
+authors = [{ name = "Auto Album Contributors" }]
 dependencies = [
     "streamlit>=1.36",
     "starlette>=1.6",

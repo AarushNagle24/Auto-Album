@@ -1,5 +1,5 @@
-APP_TITLE = "Image Sorter"
-ROOT_FOLDER_NAME = "Image Sorter"
+APP_TITLE = "Auto Album"
+ROOT_FOLDER_NAME = "Auto Album"
 UNSORTED_FOLDER = "unsorted"
 
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}

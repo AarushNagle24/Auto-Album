@@ -697,14 +697,14 @@ def _render_export(items: list[ProcessedImage], sort_mode: str) -> None:
     st.download_button(
         "Export Images (ZIP)",
         data=zip_bytes,
-        file_name="image_sorter_output.zip",
+        file_name="auto_album_output.zip",
         mime="application/zip",
         type="primary",
     )
 
     with st.expander("Export to Local Folder"):
         st.write(
-            "Direct folder export is intended for locally hosted Image Sorter. "
+            "Direct folder export is intended for locally hosted Auto Album. "
             "Hosted Streamlit deployments may not be able to write to your computer."
         )
         destination = st.text_input("Destination folder", placeholder=str(Path.home() / "Pictures" / "Sorted Photos"))

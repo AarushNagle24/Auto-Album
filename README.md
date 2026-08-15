@@ -1,10 +1,10 @@
-# Image Sorter
+# Auto Album
 
-Image Sorter is a local Streamlit application that analyzes uploaded images with local AI models, proposes descriptive filenames, optionally sorts copies into folders, previews the complete result, and exports the processed copies.
+Auto Album is a local Streamlit application that analyzes uploaded images with local AI models, proposes descriptive filenames, optionally sorts copies into folders, previews the complete result, and exports the processed copies.
 
-Image Sorter never renames, moves, edits, overwrites, or deletes your original images. Uploaded image bytes are treated as immutable input. ZIP and local-folder exports write new copies from the original bytes so JPEGs and other images are not recompressed just because they were renamed.
+Auto Album never renames, moves, edits, overwrites, or deletes your original images. Uploaded image bytes are treated as immutable input. ZIP and local-folder exports write new copies from the original bytes so JPEGs and other images are not recompressed just because they were renamed.
 
-## What Image Sorter Does
+## What Auto Album Does
 
 - Upload many images at once.
 - Generate local BLIP captions with `Salesforce/blip-image-captioning-base`.
@@ -58,7 +58,7 @@ The Hugging Face models download automatically the first time they are used. Exp
 
 ## GPU and CPU Support
 
-Image Sorter automatically uses CUDA when PyTorch detects it:
+Auto Album automatically uses CUDA when PyTorch detects it:
 
 ```python
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -68,13 +68,13 @@ A GPU is not required. CPU inference works, but large uploads will be slower. Th
 
 ## Privacy
 
-Your images are analyzed locally and the original files are never modified by Image Sorter. The application does not send images to external AI providers.
+Your images are analyzed locally and the original files are never modified by Auto Album. The application does not send images to external AI providers.
 
 ## Export Options
 
 ZIP export is always available from the browser and preserves the preview folder structure.
 
-Local folder export is intended for locally hosted Streamlit. Browser security prevents a web app from opening a native folder picker reliably across environments, so Image Sorter provides a destination path field. The destination is validated and created if needed. Existing files are never overwritten silently; numeric suffixes are added when needed.
+Local folder export is intended for locally hosted Streamlit. Browser security prevents a web app from opening a native folder picker reliably across environments, so Auto Album provides a destination path field. The destination is validated and created if needed. Existing files are never overwritten silently; numeric suffixes are added when needed.
 
 ## Testing
 
