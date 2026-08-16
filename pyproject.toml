@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "image-sorter"
+name = "auto-album"
 version = "0.2.0"
-description = "A local Streamlit app for AI-assisted image renaming and copy-only sorting."
+description = "Auto Album is a local Streamlit app for AI-assisted image renaming and copy-only sorting."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
