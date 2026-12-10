@@ -10,6 +10,7 @@ from pathlib import Path
 import streamlit as st
 
 from models.caption_model import BlipCaptionModel, default_device
+from models import preload
 from models.embedding_model import ClipEmbeddingModel
 from services.exporter import create_zip_bytes, export_to_local_folder
 from services.feedback import FolderMemory
@@ -18,7 +19,7 @@ from services.image_analyzer import AnalysisCache, ImageAnalyzer, Upload, build_
 from services.preview import group_items_by_folder
 from services.records import ProcessedImage
 from services.search import ImageIndex
-from services.semantic_categorizer import LabelEmbedder
+from services.semantic_categorizer import GENERAL_LABELS, LabelEmbedder
 from services.similarity import similarity_threshold_from_ui
 from utils.constants import (
     APP_TITLE,
@@ -33,7 +34,7 @@ from utils.constants import (
 )
 from utils.images import create_thumbnail_bytes, format_bytes
 from ui.gallery import album_label, ambient_palette, photo_grid_html, result_details, result_headline
-from ui.theme import LOCK_ICON, apply_ambient, apply_theme
+from ui.theme import APP_ICON, LOCK_ICON, apply_ambient, apply_theme
 from ui.viewer import clicked_photo_id, show_photo
 
 
@@ -43,19 +44,48 @@ GRID_PAGE = 60
 FIXED_SIMILARITY_THRESHOLD = similarity_threshold_from_ui(DEFAULT_SIMILARITY)
 
 
-@st.cache_resource(show_spinner=False)
+def _warm_image(size: int = 384):
+    from PIL import Image
+
+    return Image.new("RGB", (size, size), (128, 128, 128))
+
+
+def _build_caption_model(fast: bool) -> BlipCaptionModel:
+    model = BlipCaptionModel(device=default_device(), quantize=fast)
+    model.caption_batch([_warm_image(), _warm_image()])  # first run is slow; do it now
+    return model
+
+
+def _build_embedding_model() -> ClipEmbeddingModel:
+    model = ClipEmbeddingModel(device=default_device())
+    model.embed_images([_warm_image(), _warm_image()])
+    model.embed_texts(["a photo"], use_cache=False)
+    return model
+
+
+def _build_label_embedder() -> LabelEmbedder:
+    embedder = LabelEmbedder(load_embedding_model().embed_texts)
+    embedder(GENERAL_LABELS)  # embed the fallback album names once, up front
+    return embedder
+
+
 def load_caption_model(fast: bool = False) -> BlipCaptionModel:
-    return BlipCaptionModel(device=default_device(), quantize=fast)
+    return preload.get(("caption", fast), lambda: _build_caption_model(fast))
 
 
-@st.cache_resource(show_spinner=False)
 def load_embedding_model() -> ClipEmbeddingModel:
-    return ClipEmbeddingModel(device=default_device())
+    return preload.get("embedding", _build_embedding_model)
 
 
-@st.cache_resource(show_spinner=False)
 def load_label_embedder() -> LabelEmbedder:
-    return LabelEmbedder(load_embedding_model().embed_texts)
+    return preload.get("labels", _build_label_embedder)
+
+
+def _start_preloading() -> None:
+    """Get the models loaded and warmed up while the user is still choosing photos."""
+    fast = bool(st.session_state.get("fast_mode", False))
+    preload.preload(("caption", fast), lambda: _build_caption_model(fast))
+    preload.preload("labels", _build_label_embedder)  # also loads the CLIP model
 
 
 @st.cache_resource(show_spinner=False)
@@ -90,6 +120,7 @@ def main() -> None:
     apply_theme()
     _ensure_state()
     _sync_analyzed_file_keys()
+    _start_preloading()
 
     has_results = bool(st.session_state.analysis_results)
     running = bool(st.session_state.analysis_running)
@@ -123,9 +154,9 @@ def main() -> None:
 def _render_masthead() -> None:
     with st.container(key="masthead"):
         st.markdown(
+            f'<div class="aa-app-icon">{APP_ICON}</div>'
             f'<h1 class="aa-wordmark">{APP_TITLE}</h1>'
-            '<p class="aa-lead">Drop in a pile of photos. Each one gets a clear name, '
-            "and similar photos are gathered into albums.</p>"
+            '<p class="aa-lead">Each photo gets a clear name, and similar photos land in the same album.</p>'
             f'<p class="aa-privacy">{LOCK_ICON}Everything runs on this computer. Your originals are never changed.</p>',
             unsafe_allow_html=True,
         )
@@ -134,7 +165,7 @@ def _render_masthead() -> None:
 def _render_compact_masthead() -> None:
     with st.container(key="masthead_compact"):
         cols = st.columns([6, 1.3, 1.3], vertical_alignment="center")
-        cols[0].markdown(f'<p class="aa-wordmark-small">{APP_TITLE}</p>', unsafe_allow_html=True)
+        cols[0].markdown(f'<p class="aa-wordmark-small aa-nav-brand">{APP_ICON}{APP_TITLE}</p>', unsafe_allow_html=True)
         if cols[1].button("Add photos", use_container_width=True):
             st.session_state.show_upload_box = not st.session_state.show_upload_box
             st.rerun()
@@ -193,9 +224,10 @@ def _render_upload_panel(has_results: bool, running: bool) -> None:
 
 
 def _render_results() -> None:
-    headline_area = st.container()
-    controls = st.columns([2.2, 3], vertical_alignment="center")
-    with controls[0]:
+    headline_area = st.container(key="results_head")
+    with st.container(key="toolbar"):
+        controls = st.columns([3.2, 1.4], vertical_alignment="center")
+    with controls[1]:
         output = st.segmented_control(
             "Output",
             ["Albums", "Rename only"],
@@ -204,7 +236,7 @@ def _render_results() -> None:
             label_visibility="collapsed",
         )
     sort_mode = MODE_RENAME_ONLY if output == "Rename only" else MODE_RENAME_AND_SORT
-    with controls[1], st.container(key="search_box"):
+    with controls[0], st.container(key="search_box"):
         query = st.text_input(
             "Search",
             placeholder="Search photos, like dog on the beach",

@@ -119,7 +119,7 @@ hr { border-color: rgba(255, 255, 255, 0.6); margin: 2rem 0; }
     font-weight: 700;
     letter-spacing: -0.02em;
     margin: 0;
-    line-height: 2.4rem;
+    line-height: 2.2rem;
 }
 .stApp .aa-headline {
     font-family: var(--font-display) !important;
@@ -197,9 +197,50 @@ div[data-testid="stCaptionContainer"] p { color: var(--ink-2); font-size: 0.92re
 .st-key-upload_panel > *, .st-key-export_bar > * { position: relative; z-index: 1; }
 [data-testid="stPopoverBody"] { border-radius: 18px !important; }
 
-/* ---------- Masthead ---------- */
-.st-key-masthead { margin-bottom: 2.25rem; }
-.st-key-masthead_compact { margin-bottom: 0.25rem; }
+/* ---------- Masthead: centered hero on the upload screen ---------- */
+.st-key-masthead {
+    margin: 1.5rem auto 2.5rem;
+    text-align: center;
+    animation: aa-rise 0.8s var(--ease-out) both;
+}
+.st-key-masthead [data-testid="stMarkdownContainer"] { display: flex; flex-direction: column; align-items: center; }
+.aa-app-icon {
+    width: 76px;
+    height: 76px;
+    margin: 0 auto 1.35rem;
+    filter: drop-shadow(0 14px 26px rgba(70, 60, 200, 0.28)) drop-shadow(0 2px 4px rgba(30, 30, 80, 0.12));
+    animation: aa-pop 0.8s 0.1s var(--ease-spring) both;
+}
+.aa-app-icon svg { display: block; width: 100%; height: 100%; }
+.st-key-masthead .aa-wordmark {
+    background: linear-gradient(180deg, #1d1d1f 30%, #4a4a55);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+.st-key-masthead .aa-lead { margin-left: auto; margin-right: auto; max-width: 44em; text-wrap: balance; }
+.st-key-upload_panel { max-width: 760px; margin-left: auto !important; margin-right: auto !important; }
+
+/* ---------- Masthead: glass navigation bar on the results screen ---------- */
+.st-key-masthead_compact {
+    position: relative;
+    margin-bottom: 1.5rem;
+    padding: 0.55rem 0.6rem 0.55rem 1rem;
+    border-radius: 980px;
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    box-shadow: 0 8px 28px rgba(30, 40, 80, 0.08), var(--glass-inset);
+}
+.aa-nav-brand { display: flex; align-items: center; gap: 0.6rem; margin: 0; }
+.aa-nav-brand svg { width: 30px; height: 30px; flex: none; filter: drop-shadow(0 3px 6px rgba(70, 60, 200, 0.25)); }
+.st-key-masthead_compact [data-testid="stButton"] > button { min-height: 2.3rem; }
+
+/* ---------- Results toolbar ---------- */
+.st-key-results_head { margin-top: 0.5rem; }
+.st-key-toolbar { margin: 0.25rem 0 0.35rem; }
+.st-key-toolbar [data-testid="stColumn"]:last-child [data-testid="stButtonGroup"],
+.st-key-toolbar [data-testid="stColumn"]:last-child [data-testid="stButtonGroup"] > div { justify-content: flex-end; display: flex; }
 
 /* ---------- Upload panel ---------- */
 .st-key-upload_panel {
@@ -554,12 +595,30 @@ div[role="dialog"]:has(.aa-viewer-facts) [data-testid="stImage"] img {
     .st-key-masthead_compact [data-testid="stColumn"],
     .st-key-export_bar [data-testid="stColumn"] { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
     .st-key-masthead_compact [data-testid="stColumn"]:first-child { flex: 1 1 100% !important; }
+    .st-key-masthead_compact { border-radius: 24px; padding: 0.6rem; }
+    .st-key-toolbar [data-testid="stHorizontalBlock"] { gap: 0.6rem !important; }
     .st-key-masthead_compact [data-testid="stButton"] > button p { white-space: nowrap; }
     .st-key-export_bar { bottom: 0.6rem; border-radius: 22px; padding: 0.55rem; }
     .st-key-export_bar [data-testid="stColumn"]:first-child { display: none; }
 }
 </style>
 """
+
+# The app's icon: two stacked photos on a blue-violet tile.
+APP_ICON = (
+    '<svg viewBox="0 0 80 80" aria-hidden="true"><defs>'
+    '<linearGradient id="aaIconBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a8dff"/>'
+    '<stop offset="1" stop-color="#8b5cf6"/></linearGradient>'
+    '<linearGradient id="aaIconSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd6a5"/>'
+    '<stop offset="1" stop-color="#ff9f8a"/></linearGradient></defs>'
+    '<rect width="80" height="80" rx="20" fill="url(#aaIconBg)"/>'
+    '<rect x="17" y="15" width="40" height="34" rx="6" fill="#ffffff" opacity="0.45" transform="rotate(-8 37 32)"/>'
+    '<rect x="22" y="26" width="40" height="34" rx="6" fill="#ffffff"/>'
+    '<rect x="26" y="30" width="32" height="22" rx="3" fill="url(#aaIconSky)"/>'
+    '<circle cx="51" cy="36" r="3.2" fill="#ffffff"/>'
+    '<path d="M26 52 L36 40 L44 48 L49 43 L58 52 Z" fill="#5b6bd6"/>'
+    "</svg>"
+)
 
 LOCK_ICON = (
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
