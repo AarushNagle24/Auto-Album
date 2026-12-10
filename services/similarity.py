@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Iterable
 
 import numpy as np
+
+from services.clustering import cluster_ids
 
 
 def similarity_threshold_from_ui(value: int) -> float:
@@ -33,33 +34,14 @@ def group_by_similarity(
     items: Iterable[tuple[str, np.ndarray | None]],
     threshold: float,
 ) -> dict[str, str]:
+    """Group near-duplicate images; return each id's group id (the group's smallest id).
+
+    Uses average-linkage clustering so a chain of loosely related images is not
+    merged into one group.
+    """
     keyed = [(key, normalize_embedding(embedding)) for key, embedding in items if embedding is not None]
-    parent = {key: key for key, _embedding in keyed}
-
-    def find(key: str) -> str:
-        while parent[key] != key:
-            parent[key] = parent[parent[key]]
-            key = parent[key]
-        return key
-
-    def union(left: str, right: str) -> None:
-        left_root = find(left)
-        right_root = find(right)
-        if left_root != right_root:
-            parent[right_root] = left_root
-
-    for left_index, (left_key, left_embedding) in enumerate(keyed):
-        for right_key, right_embedding in keyed[left_index + 1 :]:
-            if cosine_similarity(left_embedding, right_embedding) >= threshold:
-                union(left_key, right_key)
-
-    groups: dict[str, list[str]] = defaultdict(list)
-    for key, _embedding in keyed:
-        groups[find(key)].append(key)
-
     group_ids: dict[str, str] = {}
-    for members in groups.values():
-        stable_id = sorted(members)[0]
+    for stable_id, members in cluster_ids(keyed, threshold).items():
         for member in members:
             group_ids[member] = stable_id
     return group_ids

@@ -10,3 +10,7 @@ build/
 *.egg-info/
 image_sorter_output.zip
 
+
+# Evaluation data and caches
+eval_data/
+.eval_cache/

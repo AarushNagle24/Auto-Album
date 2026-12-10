@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from html import escape
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -10,9 +12,13 @@ import streamlit as st
 from models.caption_model import BlipCaptionModel, default_device
 from models.embedding_model import ClipEmbeddingModel
 from services.exporter import create_zip_bytes, export_to_local_folder
-from services.image_analyzer import ImageAnalyzer, build_output_plan, compute_statistics
+from services.feedback import FolderMemory
+from services.categorizer import sanitize_category
+from services.image_analyzer import AnalysisCache, ImageAnalyzer, Upload, build_output_plan, compute_statistics
 from services.preview import group_items_by_folder
 from services.records import ProcessedImage
+from services.search import ImageIndex
+from services.semantic_categorizer import LabelEmbedder
 from services.similarity import similarity_threshold_from_ui
 from utils.constants import (
     APP_TITLE,
@@ -26,351 +32,351 @@ from utils.constants import (
     UNSORTED_FOLDER,
 )
 from utils.images import create_thumbnail_bytes, format_bytes
+from ui.gallery import album_label, ambient_palette, photo_grid_html, result_details, result_headline
+from ui.theme import LOCK_ICON, apply_ambient, apply_theme
+from ui.viewer import clicked_photo_id, show_photo
 
 
 FIXED_SORTING_SPECIFICITY = DEFAULT_SORTING_SPECIFICITY
+ALL_PHOTOS = "All photos"
+GRID_PAGE = 60
 FIXED_SIMILARITY_THRESHOLD = similarity_threshold_from_ui(DEFAULT_SIMILARITY)
 
 
 @st.cache_resource(show_spinner=False)
-def load_models() -> tuple[BlipCaptionModel, ClipEmbeddingModel, str]:
-    device = default_device()
-    return BlipCaptionModel(device=device), ClipEmbeddingModel(device=device), device
+def load_caption_model(fast: bool = False) -> BlipCaptionModel:
+    return BlipCaptionModel(device=default_device(), quantize=fast)
+
+
+@st.cache_resource(show_spinner=False)
+def load_embedding_model() -> ClipEmbeddingModel:
+    return ClipEmbeddingModel(device=default_device())
+
+
+@st.cache_resource(show_spinner=False)
+def load_label_embedder() -> LabelEmbedder:
+    return LabelEmbedder(load_embedding_model().embed_texts)
+
+
+@st.cache_resource(show_spinner=False)
+def analysis_cache(fast: bool = False) -> AnalysisCache:
+    """Model results by file content, kept while the app runs (separately for Fast mode)."""
+    return AnalysisCache()
+
+
+def _text_tools() -> tuple[LabelEmbedder | None, object | None]:
+    """CLIP text helpers for naming folders and search; ``(None, None)`` if the model cannot load."""
+    try:
+        return load_label_embedder(), load_embedding_model().embed_texts
+    except Exception:
+        return None, None
+
+
+def _plan(sort_mode: str, manual_edits: dict) -> list[ProcessedImage]:
+    label_embedder, _embed_texts = _text_tools()
+    return build_output_plan(
+        st.session_state.analysis_results,
+        sort_mode=sort_mode,
+        specificity=FIXED_SORTING_SPECIFICITY,
+        similarity_threshold=FIXED_SIMILARITY_THRESHOLD,
+        manual_edits=manual_edits,
+        label_embedder=label_embedder,
+        folder_memory=st.session_state.folder_memory,
+    )
 
 
 def main() -> None:
     st.set_page_config(page_title=APP_TITLE, layout="wide")
-    _apply_light_style()
+    apply_theme()
     _ensure_state()
     _sync_analyzed_file_keys()
 
-    st.title(APP_TITLE)
-    st.caption("Upload images, preview the new names, then export copies.")
-    st.markdown(
-        '<div class="privacy-note">Your images are analyzed locally. Original files are never modified.</div>',
-        unsafe_allow_html=True,
-    )
+    has_results = bool(st.session_state.analysis_results)
+    running = bool(st.session_state.analysis_running)
+    if not has_results:
+        st.session_state.show_upload_box = True
 
-    with st.container(border=True):
-        has_results = bool(st.session_state.analysis_results)
-        if has_results and not st.session_state.analysis_running:
-            action_cols = st.columns(2)
-            if action_cols[0].button("Add More Images", type="secondary", use_container_width=True):
-                st.session_state.show_upload_box = True
-            if action_cols[1].button("Start New Analysis", type="secondary", use_container_width=True):
-                _reset_analysis_state()
-                st.rerun()
-        elif not has_results:
-            st.session_state.show_upload_box = True
+    if has_results and not running:
+        _render_compact_masthead()
+    else:
+        _render_masthead()
 
-        uploaded_files = []
-        if st.session_state.show_upload_box:
-            uploaded_files = st.file_uploader(
-                "Add more images" if has_results else "Add images",
-                type=SUPPORTED_UPLOAD_TYPES,
-                accept_multiple_files=True,
-                help="JPG, JPEG, PNG, WEBP, BMP, TIF, and TIFF files are supported.",
-                key=f"image_upload_{st.session_state.upload_widget_version}",
-            )
+    if st.session_state.show_upload_box or running:
+        _render_upload_panel(has_results, running)
 
-            if uploaded_files:
-                total_size = sum(getattr(file, "size", 0) for file in uploaded_files)
-                st.caption(f"{len(uploaded_files)} images selected · {format_bytes(total_size)}")
-                _apply_uploader_thumbnail_style(uploaded_files)
-
-        if st.session_state.analysis_running:
-            if st.button("Stop Analyze", type="secondary", use_container_width=True):
-                st.session_state.stop_requested = True
-                st.warning("Stopping analysis after the current image finishes.")
-        else:
-            upload_payload = _uploaded_payload(uploaded_files) if uploaded_files else []
-            new_upload_payload = _new_upload_payloads(upload_payload)
-
-            if has_results:
-                if st.session_state.show_upload_box and uploaded_files and not new_upload_payload:
-                    st.info("Those selected images are already in this analysis. Add different images or start a new analysis.")
-                new_count = len(new_upload_payload)
-                analyze_new_label = f"Analyze {new_count} New Image{'s' if new_count != 1 else ''}"
-                if st.session_state.show_upload_box and st.button(
-                    analyze_new_label,
-                    disabled=new_count == 0,
-                    type="primary",
-                    use_container_width=True,
-                ):
-                    st.session_state.pending_uploads = new_upload_payload
-                    st.session_state.pending_append = True
-                    st.session_state.analysis_running = True
-                    st.session_state.stop_requested = False
-                    st.rerun()
-            elif st.button("Analyze Images", disabled=not upload_payload, type="primary", use_container_width=True):
-                st.session_state.pending_uploads = upload_payload
-                st.session_state.pending_append = False
-                st.session_state.analysis_running = True
-                st.session_state.stop_requested = False
-                st.rerun()
-
-    if st.session_state.analysis_running:
+    if running:
         if st.session_state.stop_requested:
             st.session_state.analysis_running = False
             st.session_state.pending_uploads = None
             st.session_state.pending_append = False
-            st.info("Analysis stopped.")
+            st.info("Stopped. The photos sorted so far are kept.")
         elif st.session_state.pending_uploads:
-            _run_analysis(
-                st.session_state.pending_uploads,
-                append=bool(st.session_state.pending_append),
-            )
+            _run_analysis(st.session_state.pending_uploads, append=bool(st.session_state.pending_append))
             st.rerun()
         else:
             st.session_state.analysis_running = False
 
-    if not st.session_state.analysis_results:
-        return
+    if st.session_state.analysis_results and not st.session_state.analysis_running:
+        _render_results()
 
-    st.divider()
-    st.subheader("Ready to Preview")
 
-    sort_label = st.radio(
-        "Output",
-        ["Rename + folders", "Rename only"],
-        horizontal=True,
-        index=0,
-        key="output_mode",
-    )
-    sort_mode = MODE_RENAME_AND_SORT if sort_label == "Rename + folders" else MODE_RENAME_ONLY
+def _render_masthead() -> None:
+    with st.container(key="masthead"):
+        st.markdown(
+            f'<h1 class="aa-wordmark">{APP_TITLE}</h1>'
+            '<p class="aa-lead">Drop in a pile of photos. Each one gets a clear name, '
+            "and similar photos are gathered into albums.</p>"
+            f'<p class="aa-privacy">{LOCK_ICON}Everything runs on this computer. Your originals are never changed.</p>',
+            unsafe_allow_html=True,
+        )
 
-    baseline_plan = build_output_plan(
-        st.session_state.analysis_results,
-        sort_mode=sort_mode,
-        specificity=FIXED_SORTING_SPECIFICITY,
-        similarity_threshold=FIXED_SIMILARITY_THRESHOLD,
-        manual_edits={},
-    )
-    current_plan = build_output_plan(
-        st.session_state.analysis_results,
-        sort_mode=sort_mode,
-        specificity=FIXED_SORTING_SPECIFICITY,
-        similarity_threshold=FIXED_SIMILARITY_THRESHOLD,
-        manual_edits=st.session_state.manual_edits,
-    )
 
-    stats = compute_statistics(current_plan, sort_mode)
-    metric_cols = st.columns(4)
-    metric_cols[0].metric("Images analyzed", stats["images_analyzed"])
-    metric_cols[1].metric("Images renamed", stats["images_renamed"])
-    metric_cols[2].metric("Images sorted", stats["images_sorted"])
-    metric_cols[3].metric("Unsorted", stats["unsorted"])
+def _render_compact_masthead() -> None:
+    with st.container(key="masthead_compact"):
+        cols = st.columns([6, 1.3, 1.3], vertical_alignment="center")
+        cols[0].markdown(f'<p class="aa-wordmark-small">{APP_TITLE}</p>', unsafe_allow_html=True)
+        if cols[1].button("Add photos", use_container_width=True):
+            st.session_state.show_upload_box = not st.session_state.show_upload_box
+            st.rerun()
+        if cols[2].button("Start over", use_container_width=True):
+            _reset_analysis_state()
+            st.rerun()
 
-    if stats["errors"]:
-        with st.expander(f"{stats['errors']} image(s) could not be analyzed"):
-            for item in current_plan:
-                if item.status == STATUS_ERROR:
-                    st.write(f"{item.original_name}: {item.status_detail}")
 
-    with st.expander("Edit names or folders"):
+def _render_upload_panel(has_results: bool, running: bool) -> None:
+    with st.container(key="upload_panel"):
+        uploaded_files = []
+        if not running:
+            uploaded_files = st.file_uploader(
+                "Photos",
+                type=SUPPORTED_UPLOAD_TYPES,
+                accept_multiple_files=True,
+                label_visibility="collapsed",
+                help="JPG, PNG, WEBP, BMP and TIFF are supported.",
+                key=f"image_upload_{st.session_state.upload_widget_version}",
+            )
+            if uploaded_files:
+                _apply_uploader_thumbnail_style(uploaded_files)
+
+        if running:
+            if st.button("Stop", use_container_width=True):
+                st.session_state.stop_requested = True
+                st.rerun()
+            return
+
+        upload_payload = _uploaded_payload(uploaded_files) if uploaded_files else []
+        new_payload = _new_upload_payloads(upload_payload) if has_results else upload_payload
+        count = len(new_payload)
+
+        cols = st.columns([3, 2], vertical_alignment="center")
+        with cols[0]:
+            st.toggle(
+                "Fast mode",
+                key="fast_mode",
+                help="Uses a compressed caption model: a little faster, with slightly vaguer descriptions "
+                "and slightly less accurate albums.",
+            )
+            if uploaded_files:
+                total_size = sum(getattr(file, "size", 0) for file in uploaded_files)
+                st.caption(f"{len(uploaded_files)} selected, {format_bytes(total_size)}")
+        if has_results and uploaded_files and not new_payload:
+            cols[0].caption("These photos are already in this set.")
+
+        noun = f"{count} photo{'s' if count != 1 else ''}" if count else "photos"
+        label = f"Add {noun}" if has_results else f"Sort {noun}"
+        if cols[1].button(label, disabled=count == 0, type="primary", use_container_width=True):
+            st.session_state.pending_uploads = new_payload
+            st.session_state.pending_append = has_results
+            st.session_state.analysis_running = True
+            st.session_state.stop_requested = False
+            st.rerun()
+
+
+def _render_results() -> None:
+    headline_area = st.container()
+    controls = st.columns([2.2, 3], vertical_alignment="center")
+    with controls[0]:
+        output = st.segmented_control(
+            "Output",
+            ["Albums", "Rename only"],
+            default="Albums",
+            key="output_mode",
+            label_visibility="collapsed",
+        )
+    sort_mode = MODE_RENAME_ONLY if output == "Rename only" else MODE_RENAME_AND_SORT
+    with controls[1], st.container(key="search_box"):
+        query = st.text_input(
+            "Search",
+            placeholder="Search photos, like dog on the beach",
+            key="photo_search",
+            label_visibility="collapsed",
+        )
+
+    gallery_area = st.container()
+
+    baseline_plan = _plan(sort_mode, {})
+    current_plan = _plan(sort_mode, st.session_state.manual_edits)
+    st.markdown('<div style="height:2.5rem"></div>', unsafe_allow_html=True)
+    with st.expander("Edit names and albums"):
         edited_rows = _render_manual_editor(current_plan, baseline_plan, sort_mode)
         st.session_state.manual_edits = _rows_to_manual_edits(edited_rows, baseline_plan, sort_mode)
+        if sort_mode == MODE_RENAME_AND_SORT:
+            _render_folder_learning(st.session_state.manual_edits)
 
-    final_plan = build_output_plan(
-        st.session_state.analysis_results,
-        sort_mode=sort_mode,
-        specificity=FIXED_SORTING_SPECIFICITY,
-        similarity_threshold=FIXED_SIMILARITY_THRESHOLD,
-        manual_edits=st.session_state.manual_edits,
+    final_plan = _plan(sort_mode, st.session_state.manual_edits)
+    stats = compute_statistics(final_plan, sort_mode)
+    apply_ambient(_ambient_colors())
+
+    with headline_area:
+        albums = {item.category for item in final_plan if item.category and item.category != UNSORTED_FOLDER}
+        headline = result_headline(len(final_plan), len(albums), stats["images_renamed"], sort_mode == MODE_RENAME_AND_SORT)
+        details = result_details(
+            stats["unsorted"] if sort_mode == MODE_RENAME_AND_SORT else 0,
+            stats["errors"],
+            st.session_state.get("last_analysis_stats"),
+        )
+        detail_html = "".join(f"<p>{escape(line)}</p>" for line in details)
+        st.markdown(
+            f'<h2 class="aa-headline">{escape(headline)}</h2><div class="aa-details">{detail_html}</div>',
+            unsafe_allow_html=True,
+        )
+
+    with gallery_area:
+        if query.strip():
+            _render_search_results(final_plan, query)
+        elif sort_mode == MODE_RENAME_AND_SORT:
+            _render_albums(final_plan)
+        else:
+            _render_grid(final_plan, view_key="all", show_album=False)
+
+    _render_export_bar(final_plan, sort_mode)
+    _open_clicked_photo(final_plan, sort_mode)
+
+
+def _open_clicked_photo(items: list[ProcessedImage], sort_mode: str) -> None:
+    photo_id = clicked_photo_id()
+    if not photo_id:
+        return
+    item = next((item for item in items if item.id == photo_id), None)
+    if item is not None:
+        show_photo(item, item.category if sort_mode == MODE_RENAME_AND_SORT else None)
+
+
+def _ambient_colors() -> list[str]:
+    """Backdrop colors from the sorted photos, worked out once per set of photos."""
+    results = st.session_state.analysis_results
+    signature = (len(results), results[0].id if results else "", results[-1].id if results else "")
+    cached = st.session_state.get("ambient_cache")
+    if not cached or cached[0] != signature:
+        cached = (signature, ambient_palette(results))
+        st.session_state.ambient_cache = cached
+    return cached[1]
+
+
+def _render_albums(items: list[ProcessedImage]) -> None:
+    grouped = group_items_by_folder(items, MODE_RENAME_AND_SORT)
+    names = sorted((name for name in grouped if name and name != UNSORTED_FOLDER), key=str.lower)
+    if UNSORTED_FOLDER in grouped:
+        names.append(UNSORTED_FOLDER)
+    options = [ALL_PHOTOS, *names]
+    counts = {ALL_PHOTOS: len(items), **{name: len(grouped[name]) for name in names}}
+
+    remembered = st.session_state.get("album_choice", ALL_PHOTOS)
+    selected = st.pills(
+        "Albums",
+        options,
+        default=remembered if remembered in options else ALL_PHOTOS,
+        format_func=lambda name: f"{album_label(name) if name != ALL_PHOTOS else name}  {counts[name]}",
+        key=f"album_filter_{len(options)}",
+        label_visibility="collapsed",
     )
+    # Remember the choice: Streamlit forgets a widget's value while it is hidden (during a search).
+    st.session_state.album_choice = selected or ALL_PHOTOS
+    if not selected or selected == ALL_PHOTOS:
+        remaining = st.session_state.get("grid_limit_albums", GRID_PAGE)
+        for name in names:
+            if remaining <= 0:
+                break
+            members = grouped[name]
+            st.markdown(
+                f'<h3 class="aa-section-title">{escape(album_label(name))}</h3>'
+                f'<p class="aa-section-count">{len(members)} photo{"s" if len(members) != 1 else ""}</p>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(photo_grid_html(members[:remaining]), unsafe_allow_html=True)
+            remaining -= len(members)
+        if remaining < 0:
+            _show_more_button("grid_limit_albums")
+    else:
+        _render_grid(grouped[selected], view_key=f"album_{selected}", show_album=False)
 
-    st.divider()
-    st.header("Preview")
-    _render_preview(final_plan, sort_mode)
-    _render_export(final_plan, sort_mode)
 
-def _apply_light_style() -> None:
+def _render_grid(items: list[ProcessedImage], view_key: str, show_album: bool) -> None:
+    limit_key = f"grid_limit_{view_key}"
+    limit = st.session_state.get(limit_key, GRID_PAGE)
+    if not items:
+        st.markdown('<p class="aa-empty">No photos here.</p>', unsafe_allow_html=True)
+        return
+    st.markdown(photo_grid_html(items[:limit], show_album=show_album), unsafe_allow_html=True)
+    if len(items) > limit:
+        _show_more_button(limit_key)
+
+
+def _show_more_button(limit_key: str) -> None:
+    if st.button("Show more photos", key=f"more_{limit_key}"):
+        st.session_state[limit_key] = st.session_state.get(limit_key, GRID_PAGE) + GRID_PAGE
+        st.rerun()
+
+
+def _render_search_results(items: list[ProcessedImage], query: str) -> None:
+    _label_embedder, embed_texts = _text_tools()
+    if embed_texts is None:
+        st.markdown('<p class="aa-empty">Search needs the local AI model, which could not be loaded.</p>', unsafe_allow_html=True)
+        return
+    hits = ImageIndex(items).search(query, embed_texts)
+    if not hits:
+        st.markdown(f'<p class="aa-empty">No photos match \u201c{escape(query.strip())}\u201d.</p>', unsafe_allow_html=True)
+        return
     st.markdown(
-        """
-        <style>
-        :root {
-            color-scheme: light;
-            --app-bg: #f5f5f7;
-            --surface: #ffffff;
-            --surface-soft: #fbfbfd;
-            --text-main: #1d1d1f;
-            --text-muted: #6e6e73;
-            --border-soft: #d8dce3;
-            --border-hairline: rgba(60, 60, 67, 0.18);
-            --accent: #007aff;
-            --accent-hover: #0069d9;
-            --shadow-soft: 0 12px 30px rgba(15, 23, 42, 0.08);
-            --shadow-hairline: 0 1px 2px rgba(15, 23, 42, 0.04);
-        }
-        html, body, [class*="css"] {
-            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
-                "Segoe UI", sans-serif;
-        }
-        .stApp {
-            background:
-                linear-gradient(180deg, #ffffff 0%, var(--app-bg) 280px, var(--app-bg) 100%);
-            color: var(--text-main);
-        }
-        [data-testid="stHeader"] {
-            background: rgba(245, 245, 247, 0.84);
-            backdrop-filter: blur(18px);
-        }
-        .block-container {
-            max-width: 1180px;
-            padding-top: 2.25rem;
-            padding-bottom: 4rem;
-        }
-        p, li, span, label {
-            color: var(--text-main);
-        }
-        h1, h2, h3 {
-            letter-spacing: 0;
-            color: var(--text-main);
-        }
-        h1 {
-            margin-bottom: 0.1rem;
-            font-size: clamp(2.15rem, 5vw, 3.35rem);
-            line-height: 1.04;
-            font-weight: 720;
-        }
-        h2, h3 {
-            font-weight: 650;
-        }
-        div[data-testid="stCaptionContainer"] p {
-            color: var(--text-muted);
-            font-size: 0.98rem;
-            line-height: 1.45;
-        }
-        [data-testid="stFileUploader"] {
-            padding: 0.15rem 0 0.5rem;
-        }
-        [data-testid="stFileUploaderDropzone"] {
-            background: var(--surface-soft) !important;
-            border: 1px dashed #c9d0dc !important;
-            border-radius: 8px !important;
-            min-height: 5.75rem !important;
-            transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
-        }
-        [data-testid="stFileUploaderDropzone"]:hover {
-            border-color: var(--accent) !important;
-            background: #ffffff !important;
-            box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.08);
-        }
-        [data-testid="stFileChip"] {
-            background: var(--surface) !important;
-            border: 1px solid var(--border-hairline);
-            border-radius: 8px !important;
-            box-shadow: var(--shadow-hairline);
-        }
-        [data-testid="stFileChip"] > div:first-child {
-            border: 1px solid var(--border-soft);
-            border-radius: 6px !important;
-            background-color: var(--surface-soft) !important;
-        }
-        [data-testid="stMetric"] {
-            background: rgba(255, 255, 255, 0.92);
-            border: 1px solid var(--border-hairline);
-            border-radius: 8px;
-            padding: 0.85rem 1rem;
-            box-shadow: var(--shadow-hairline);
-        }
-        [data-testid="stMetricLabel"] p {
-            color: var(--text-muted);
-            font-size: 0.83rem;
-        }
-        [data-testid="stMetricValue"] {
-            color: var(--text-main);
-            font-weight: 650;
-        }
-        .privacy-note {
-            display: inline-block;
-            margin: 0.55rem 0 1.15rem;
-            padding: 0.42rem 0.65rem;
-            background: rgba(0, 122, 255, 0.08);
-            border: 1px solid rgba(0, 122, 255, 0.16);
-            border-radius: 8px;
-            color: #1f5f9f;
-            font-size: 0.9rem;
-            line-height: 1.25;
-        }
-        [data-testid="stImage"] img {
-            border: 1px solid var(--border-hairline);
-            border-radius: 6px;
-            background: var(--surface-soft);
-            object-fit: cover;
-        }
-        [data-testid="stVerticalBlockBorderWrapper"] {
-            background: rgba(255, 255, 255, 0.86);
-            border: 1px solid var(--border-hairline);
-            border-radius: 8px;
-            box-shadow: var(--shadow-hairline);
-        }
-        [data-testid="stExpander"] {
-            background: rgba(255, 255, 255, 0.82);
-            border: 1px solid var(--border-hairline);
-            border-radius: 8px;
-            box-shadow: var(--shadow-hairline);
-            overflow: hidden;
-        }
-        [data-testid="stExpander"] details {
-            border: 0;
-        }
-        [data-testid="stButton"] > button,
-        [data-testid="stDownloadButton"] > button {
-            border-radius: 8px;
-            border: 1px solid var(--border-hairline);
-            background: #ffffff;
-            color: var(--text-main);
-            font-weight: 600;
-            min-height: 2.65rem;
-            box-shadow: var(--shadow-hairline);
-            transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
-        }
-        [data-testid="stButton"] > button:hover,
-        [data-testid="stDownloadButton"] > button:hover {
-            border-color: rgba(0, 122, 255, 0.38);
-            background: #fbfdff;
-            transform: translateY(-1px);
-        }
-        [data-testid="stButton"] > button[kind="primary"],
-        [data-testid="stDownloadButton"] > button[kind="primary"] {
-            border-color: var(--accent);
-            background: var(--accent);
-            color: #ffffff;
-        }
-        [data-testid="stButton"] > button[kind="primary"]:hover,
-        [data-testid="stDownloadButton"] > button[kind="primary"]:hover {
-            background: var(--accent-hover);
-            border-color: var(--accent-hover);
-        }
-        [data-testid="stRadio"] {
-            background: rgba(118, 118, 128, 0.10);
-            border: 1px solid var(--border-hairline);
-            border-radius: 8px;
-            padding: 0.35rem 0.45rem;
-            width: fit-content;
-        }
-        [data-testid="stDataFrame"] {
-            border: 1px solid var(--border-hairline);
-            border-radius: 8px;
-            overflow: hidden;
-            box-shadow: var(--shadow-hairline);
-        }
-        input, textarea {
-            border-radius: 8px !important;
-            border-color: var(--border-hairline) !important;
-        }
-        hr {
-            border-color: rgba(60, 60, 67, 0.12);
-            margin: 1.65rem 0;
-        }
-        .element-container:has([data-testid="stImage"]) + .element-container div[data-testid="stMarkdownContainer"] p {
-            margin-bottom: 0;
-        }
-        </style>
-        """,
+        f'<h3 class="aa-section-title">{len(hits)} match{"es" if len(hits) != 1 else ""} '
+        f"for \u201c{escape(query.strip())}\u201d</h3><p class=\"aa-section-count\">Best match first</p>",
         unsafe_allow_html=True,
     )
+    st.markdown(photo_grid_html([hit.image for hit in hits], show_album=True), unsafe_allow_html=True)
+
+
+def _render_export_bar(items: list[ProcessedImage], sort_mode: str) -> None:
+    with st.container(key="export_bar"):
+        cols = st.columns([3.4, 1.5, 1.5], vertical_alignment="center")
+        count = len(items)
+        layout = "Copies in album folders" if sort_mode == MODE_RENAME_AND_SORT else "Renamed copies"
+        cols[0].markdown(
+            f'<p class="aa-export-count">{count} photo{"s" if count != 1 else ""} ready</p>'
+            f'<p class="aa-export-hint">{layout}. Your originals stay put.</p>',
+            unsafe_allow_html=True,
+        )
+        with cols[1].popover("Save to folder", use_container_width=True):
+            st.caption("Writes copies into a folder on this computer. Existing files are never overwritten.")
+            destination = st.text_input(
+                "Folder",
+                placeholder=str(Path.home() / "Pictures" / "Auto Album"),
+                key="export_destination",
+            )
+            if st.button("Save copies", type="primary", disabled=not destination, use_container_width=True):
+                try:
+                    written = export_to_local_folder(items, destination, sort_mode)
+                except Exception as exc:
+                    st.error(f"Couldn't save: {exc}")
+                else:
+                    st.toast(f"Saved {len(written)} copies to {Path(destination).expanduser()}")
+        cols[2].download_button(
+            "Download ZIP",
+            data=create_zip_bytes(items, sort_mode),
+            file_name="auto_album.zip",
+            mime="application/zip",
+            type="primary",
+            use_container_width=True,
+        )
 
 
 def _ensure_state() -> None:
@@ -383,6 +389,8 @@ def _ensure_state() -> None:
     st.session_state.setdefault("analyzed_file_keys", set())
     st.session_state.setdefault("upload_widget_version", 0)
     st.session_state.setdefault("show_upload_box", True)
+    if "folder_memory" not in st.session_state:
+        st.session_state.folder_memory = FolderMemory.load()
 
 
 def _reset_analysis_state() -> None:
@@ -395,6 +403,7 @@ def _reset_analysis_state() -> None:
     st.session_state.analyzed_file_keys = set()
     st.session_state.upload_widget_version += 1
     st.session_state.show_upload_box = True
+    st.session_state.pop("last_analysis_stats", None)
 
 
 def _sync_analyzed_file_keys() -> None:
@@ -488,11 +497,13 @@ def _run_analysis(uploaded_files: Iterable[dict[str, object]], append: bool = Fa
         st.session_state.manual_edits = {}
         st.session_state.analyzed_file_keys = set()
 
-    progress = st.progress(0, text="Loading local AI models...")
+    progress = st.progress(0, text="Getting the AI models ready…")
     status_box = st.empty()
 
+    fast = bool(st.session_state.get("fast_mode", False))
     try:
-        caption_model, embedding_model, device = load_models()
+        caption_model = load_caption_model(fast)
+        embedding_model = load_embedding_model()
     except Exception as exc:
         progress.empty()
         st.error(
@@ -504,26 +515,41 @@ def _run_analysis(uploaded_files: Iterable[dict[str, object]], append: bool = Fa
         st.session_state.pending_append = False
         return
 
-    analyzer = ImageAnalyzer(caption_model, embedding_model)
+    device = default_device()
+    analyzer = ImageAnalyzer(caption_model, embedding_model, cache=analysis_cache(fast))
     new_results: list[ProcessedImage] = []
     total = len(files)
+    keys: list[str] = []
+    uploads: list[Upload] = []
+    for index, uploaded_file in enumerate(files):
+        filename = str(uploaded_file.get("name") or f"image_{index + 1}")
+        data = bytes(uploaded_file.get("data") or b"")
+        keys.append(str(uploaded_file.get("key") or _file_key_from_values(filename, data)))
+        uploads.append(Upload(filename, data, len(existing_results) + index))
 
-    for index, uploaded_file in enumerate(files, start=1):
+    started = time.perf_counter()
+    for chunk in analyzer.iter_analyze(uploads):
         if st.session_state.stop_requested:
             break
-        filename = str(uploaded_file.get("name") or f"image_{index}")
-        status_box.write(f"Currently analyzing: {filename}")
-        data = bytes(uploaded_file.get("data") or b"")
-        file_key = str(uploaded_file.get("key") or _file_key_from_values(filename, data))
-        analyzed = analyzer.analyze_upload(filename, data, len(existing_results) + index - 1)
-        analyzed.metadata["file_key"] = file_key
-        new_results.append(analyzed)
+        for analyzed in chunk:
+            analyzed.metadata["file_key"] = keys[len(new_results)]
+            new_results.append(analyzed)
         analyzed_keys = set(st.session_state.analyzed_file_keys)
-        analyzed_keys.add(file_key)
+        analyzed_keys.update(keys[: len(new_results)])
         st.session_state.analyzed_file_keys = analyzed_keys
         st.session_state.analysis_results = existing_results + new_results
-        progress.progress(index / total, text=f"Analyzing images... {index} / {total} on {device}")
+        done = len(new_results)
+        rate = (time.perf_counter() - started) / done
+        remaining = rate * (total - done)
+        eta = f"about {remaining:.0f} seconds left" if remaining >= 1 else "almost done"
+        progress.progress(done / total, text=f"Sorting photos… {done} of {total}, {eta}")
 
+    st.session_state.last_analysis_stats = {
+        "images": len(new_results),
+        "seconds": time.perf_counter() - started,
+        "captions_reused": analyzer.stats["captions_reused"],
+        "cache_hits": analyzer.stats["cache_hits"],
+    }
     status_box.empty()
     progress.empty()
     st.session_state.analysis_results = existing_results + new_results
@@ -562,7 +588,7 @@ def _render_manual_editor(
         "id": None,
         "Original": st.column_config.TextColumn("Original", disabled=True),
         "Filename": st.column_config.TextColumn("New filename"),
-        "Folder": st.column_config.TextColumn("Folder", disabled=sort_mode == MODE_RENAME_ONLY),
+        "Folder": st.column_config.TextColumn("Album", disabled=sort_mode == MODE_RENAME_ONLY),
         "Unsorted": st.column_config.CheckboxColumn("Unsorted"),
         "Use Original": st.column_config.CheckboxColumn("Restore original filename"),
         "AI Description": st.column_config.TextColumn("AI description", disabled=True),
@@ -617,6 +643,38 @@ def _rows_to_manual_edits(
     return edits
 
 
+def _render_folder_learning(manual_edits: dict[str, dict[str, object]]) -> None:
+    memory: FolderMemory = st.session_state.folder_memory
+    by_id = {item.id: item for item in st.session_state.analysis_results}
+    lessons = [
+        (by_id[image_id], str(edit["folder"]))
+        for image_id, edit in manual_edits.items()
+        if edit.get("folder")
+        and not edit.get("unsorted")
+        and image_id in by_id
+        and by_id[image_id].embedding is not None
+    ]
+
+    cols = st.columns([3, 2])
+    if lessons:
+        label = f"Remember these album choices ({len(lessons)} photo{'s' if len(lessons) != 1 else ''})"
+        if cols[0].button(label, use_container_width=True):
+            for item, folder in lessons:
+                key = item.metadata.get("file_key") or item.id
+                memory.add(str(key), sanitize_category(folder), item.embedding)
+            memory.save()
+            st.toast(f"Remembered {len(lessons)} choice{'s' if len(lessons) != 1 else ''}. Similar photos will go to those albums next time.")
+            st.rerun()
+    else:
+        cols[0].caption("Change a photo's album above, and Auto Album can learn from it for next time.")
+
+    if len(memory):
+        cols[1].caption(f"Remembering {len(memory.folders)} album{'s' if len(memory.folders) != 1 else ''} from {len(memory)} choice{'s' if len(memory) != 1 else ''}.")
+        if cols[1].button("Forget album choices", use_container_width=True):
+            memory.clear()
+            st.rerun()
+
+
 def _status_label(item: ProcessedImage, baseline: ProcessedImage) -> str:
     if item.status == STATUS_ERROR:
         return "Error"
@@ -627,94 +685,6 @@ def _status_label(item: ProcessedImage, baseline: ProcessedImage) -> str:
     if item.group_size > 1:
         return f"{item.group_size} similar images"
     return "Sorted"
-
-
-def _render_preview(items: list[ProcessedImage], sort_mode: str) -> None:
-    grouped = group_items_by_folder(items, sort_mode)
-    if sort_mode == MODE_RENAME_ONLY:
-        with st.expander(f"Output · {len(items)} image(s)", expanded=True):
-            _render_thumbnail_grid(items, "all_images")
-        return
-
-    for index, (folder, folder_items) in enumerate(grouped.items()):
-        label = folder or "Output"
-        with st.expander(f"{label} · {len(folder_items)} image(s)", expanded=index == 0):
-            _render_thumbnail_grid(folder_items, f"folder_{folder or 'root'}", page_size=12)
-
-
-def _render_thumbnail_grid(items: list[ProcessedImage], page_key: str, page_size: int = 24) -> None:
-    if not items:
-        st.write("No images to preview.")
-        return
-
-    page_count = max(1, (len(items) + page_size - 1) // page_size)
-    page = 1
-    if page_count > 1:
-        page = st.number_input(
-            "Page",
-            min_value=1,
-            max_value=page_count,
-            value=1,
-            key=f"page_{page_key}",
-        )
-
-    start = (page - 1) * page_size
-    visible = items[start : start + page_size]
-    columns = st.columns(4)
-    for index, item in enumerate(visible):
-        with columns[index % 4]:
-            _render_preview_card(item)
-
-
-def _render_preview_card(item: ProcessedImage) -> None:
-    folder = "Unsorted"
-    if item.category != UNSORTED_FOLDER and item.status == STATUS_RECOGNIZED and item.category:
-        folder = item.category
-
-    with st.container(border=True):
-        if item.thumbnail_bytes:
-            st.image(item.thumbnail_bytes, use_container_width=True)
-        else:
-            st.write("Preview unavailable")
-        st.caption("Previous name")
-        st.write(_shorten_middle(item.original_name))
-        st.caption("New name")
-        st.write(_shorten_middle(item.final_name))
-        st.caption(f"Folder · {folder}")
-
-
-def _shorten_middle(value: str, limit: int = 42) -> str:
-    if len(value) <= limit:
-        return value
-    keep = max(8, (limit - 3) // 2)
-    return f"{value[:keep]}...{value[-keep:]}"
-
-
-def _render_export(items: list[ProcessedImage], sort_mode: str) -> None:
-    st.divider()
-    st.subheader("Export Images")
-    zip_bytes = create_zip_bytes(items, sort_mode)
-    st.download_button(
-        "Export Images (ZIP)",
-        data=zip_bytes,
-        file_name="auto_album_output.zip",
-        mime="application/zip",
-        type="primary",
-    )
-
-    with st.expander("Export to Local Folder"):
-        st.write(
-            "Direct folder export is intended for locally hosted Auto Album. "
-            "Hosted Streamlit deployments may not be able to write to your computer."
-        )
-        destination = st.text_input("Destination folder", placeholder=str(Path.home() / "Pictures" / "Sorted Photos"))
-        if st.button("Export Images to Local Folder", disabled=not destination):
-            try:
-                written = export_to_local_folder(items, destination, sort_mode)
-            except Exception as exc:
-                st.error(f"Export failed: {exc}")
-            else:
-                st.success(f"Exported {len(written)} image copy/copies to {Path(destination).expanduser()}.")
 
 
 if __name__ == "__main__":

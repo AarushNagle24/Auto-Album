@@ -15,6 +15,7 @@ class ProcessedImage:
     caption: str = ""
     clean_caption: str = ""
     embedding: np.ndarray | None = None
+    caption_embedding: np.ndarray | None = None
     category: str = ""
     proposed_name: str = ""
     final_name: str = ""

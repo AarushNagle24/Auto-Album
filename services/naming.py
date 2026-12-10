@@ -74,7 +74,17 @@ def clean_caption(caption: str) -> str:
 
     value = re.sub(r"^(a|an|the)\s+", "", value)
     value = re.sub(r"\s+", " ", value).strip()
-    return value
+    return _collapse_repeated_words(value)
+
+
+def _collapse_repeated_words(value: str) -> str:
+    """Turn captioning loops like "dot dot dot dots" into "dot"."""
+    words: list[str] = []
+    for word in value.split():
+        if words and (word == words[-1] or word == f"{words[-1]}s" or words[-1] == f"{word}s"):
+            continue
+        words.append(word)
+    return " ".join(words)
 
 
 def is_uncertain_caption(caption: str) -> bool:

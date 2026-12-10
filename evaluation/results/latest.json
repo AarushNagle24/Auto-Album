@@ -1,0 +1,276 @@
+{
+  "baseline": {
+    "ari": 0.5125565387253933,
+    "nmi": 0.7066559137483381,
+    "purity": 0.81,
+    "unsorted_rate": 0.0,
+    "folders": 54,
+    "true_folders": 10
+  },
+  "semantic": {
+    "ari": 0.9662487507703695,
+    "nmi": 0.9684588441403995,
+    "purity": 0.9875,
+    "unsorted_rate": 0.0,
+    "folders": 13,
+    "true_folders": 10
+  },
+  "sweep": {
+    "0.45": {
+      "ari": 0.0,
+      "nmi": 0.0,
+      "purity": 0.1,
+      "unsorted_rate": 0.0,
+      "folders": 1,
+      "true_folders": 10
+    },
+    "0.475": {
+      "ari": 0.04401284348864993,
+      "nmi": 0.22963448650418755,
+      "purity": 0.1975,
+      "unsorted_rate": 0.0,
+      "folders": 2,
+      "true_folders": 10
+    },
+    "0.5": {
+      "ari": 0.3978385347328298,
+      "nmi": 0.6954353322387972,
+      "purity": 0.4,
+      "unsorted_rate": 0.0,
+      "folders": 5,
+      "true_folders": 10
+    },
+    "0.525": {
+      "ari": 0.6475375822849275,
+      "nmi": 0.8602506700392347,
+      "purity": 0.695,
+      "unsorted_rate": 0.0,
+      "folders": 8,
+      "true_folders": 10
+    },
+    "0.55": {
+      "ari": 0.8626383941547877,
+      "nmi": 0.938999829909157,
+      "purity": 0.8875,
+      "unsorted_rate": 0.0,
+      "folders": 11,
+      "true_folders": 10
+    },
+    "0.575": {
+      "ari": 0.9662487507703695,
+      "nmi": 0.9684588441403995,
+      "purity": 0.9875,
+      "unsorted_rate": 0.0,
+      "folders": 13,
+      "true_folders": 10
+    },
+    "0.6": {
+      "ari": 0.9665249794722265,
+      "nmi": 0.9685329648607304,
+      "purity": 0.9875,
+      "unsorted_rate": 0.0,
+      "folders": 14,
+      "true_folders": 10
+    },
+    "0.625": {
+      "ari": 0.9420306006925211,
+      "nmi": 0.9504838231546852,
+      "purity": 0.9875,
+      "unsorted_rate": 0.0,
+      "folders": 19,
+      "true_folders": 10
+    },
+    "0.65": {
+      "ari": 0.910434557459112,
+      "nmi": 0.9277574342304401,
+      "purity": 0.99,
+      "unsorted_rate": 0.0,
+      "folders": 30,
+      "true_folders": 10
+    },
+    "0.675": {
+      "ari": 0.8678469702369774,
+      "nmi": 0.9012460785661539,
+      "purity": 0.9825,
+      "unsorted_rate": 0.0,
+      "folders": 36,
+      "true_folders": 10
+    },
+    "0.7": {
+      "ari": 0.8201753883189087,
+      "nmi": 0.8743697327539739,
+      "purity": 0.98,
+      "unsorted_rate": 0.0,
+      "folders": 43,
+      "true_folders": 10
+    },
+    "0.725": {
+      "ari": 0.7673147228954069,
+      "nmi": 0.8451985566045469,
+      "purity": 0.9725,
+      "unsorted_rate": 0.0,
+      "folders": 51,
+      "true_folders": 10
+    },
+    "0.75": {
+      "ari": 0.703312627361416,
+      "nmi": 0.8184090231125359,
+      "purity": 0.97,
+      "unsorted_rate": 0.0,
+      "folders": 59,
+      "true_folders": 10
+    },
+    "0.775": {
+      "ari": 0.675504534108057,
+      "nmi": 0.8048503557546446,
+      "purity": 0.975,
+      "unsorted_rate": 0.0,
+      "folders": 70,
+      "true_folders": 10
+    },
+    "0.8": {
+      "ari": 0.6338465990120496,
+      "nmi": 0.7858752742839966,
+      "purity": 0.9675,
+      "unsorted_rate": 0.0,
+      "folders": 77,
+      "true_folders": 10
+    },
+    "0.825": {
+      "ari": 0.5513140742853131,
+      "nmi": 0.7515741418700773,
+      "purity": 0.9625,
+      "unsorted_rate": 0.0,
+      "folders": 88,
+      "true_folders": 10
+    },
+    "0.85": {
+      "ari": 0.4921267606475478,
+      "nmi": 0.7292189607667625,
+      "purity": 0.955,
+      "unsorted_rate": 0.0,
+      "folders": 96,
+      "true_folders": 10
+    },
+    "0.875": {
+      "ari": 0.4848580670928313,
+      "nmi": 0.7227275771324093,
+      "purity": 0.95,
+      "unsorted_rate": 0.0,
+      "folders": 100,
+      "true_folders": 10
+    }
+  },
+  "best_threshold": 0.6,
+  "feedback": [
+    {
+      "shots": 1,
+      "accuracy": 0.801025641025641,
+      "ari": 0.964240294126624
+    },
+    {
+      "shots": 3,
+      "accuracy": 0.9756756756756758,
+      "ari": 0.9636562474535685
+    },
+    {
+      "shots": 5,
+      "accuracy": 0.9754285714285714,
+      "ari": 0.9606907039090643
+    }
+  ],
+  "search": {
+    "map": 0.9777794476723681,
+    "p_at_5": 1.0,
+    "per_query": {
+      "Cassette Player": 0.9417879512376451,
+      "Chainsaw": 0.9350306039059648,
+      "Church": 1.0,
+      "French Horn": 0.9803630239520957,
+      "Garbage Truck": 0.9967391304347826,
+      "Gas Pump": 0.9956154155608583,
+      "Golf Ball": 1.0,
+      "Parachute": 0.9282583516323346,
+      "Springer Spaniel Dog": 1.0,
+      "Tench Fish": 1.0
+    }
+  },
+  "breakdown": [
+    [
+      "Keyword sorter (original baseline)",
+      {
+        "ari": 0.5125565387253933,
+        "nmi": 0.7066559137483381,
+        "purity": 0.81,
+        "unsorted_rate": 0.0,
+        "folders": 54,
+        "true_folders": 10
+      }
+    ],
+    [
+      "Embedding clustering, one phrase per name",
+      {
+        "ari": 0.925731696954247,
+        "nmi": 0.9392447251281255,
+        "purity": 0.9825,
+        "unsorted_rate": 0.0,
+        "folders": 20,
+        "true_folders": 10
+      }
+    ],
+    [
+      "+ several phrases per name",
+      {
+        "ari": 0.925731696954247,
+        "nmi": 0.9392447251281255,
+        "purity": 0.9825,
+        "unsorted_rate": 0.0,
+        "folders": 20,
+        "true_folders": 10
+      }
+    ],
+    [
+      "+ caption blending (0.35) = app default",
+      {
+        "ari": 0.9662487507703695,
+        "nmi": 0.9684588441403995,
+        "purity": 0.9875,
+        "unsorted_rate": 0.0,
+        "folders": 13,
+        "true_folders": 10
+      }
+    ],
+    [
+      "Default + mirror averaging (off in app)",
+      {
+        "ari": 0.8534533958429731,
+        "nmi": 0.929577394581063,
+        "purity": 0.885,
+        "unsorted_rate": 0.0,
+        "folders": 12,
+        "true_folders": 10
+      }
+    ],
+    [
+      "Default + ambiguous to unsorted 0.02 (off in app)",
+      {
+        "ari": 0.966230863342453,
+        "nmi": 0.9690057350379344,
+        "purity": 0.995,
+        "unsorted_rate": 0.015,
+        "folders": 13,
+        "true_folders": 10
+      }
+    ]
+  ],
+  "speed": {
+    "images": 60,
+    "original": 0.7689337716661006,
+    "batched": 0.4757017883326625,
+    "batched_reuse": 0.47764298666637234,
+    "captions_reused": 0,
+    "fast": 0.41680188666699297,
+    "fast_identical_captions": 0.16666666666666666,
+    "fast_caption_similarity": 0.9066970944404602
+  }
+}

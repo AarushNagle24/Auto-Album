@@ -1,17 +1,28 @@
 from __future__ import annotations
 
 import hashlib
-from collections import Counter, defaultdict
-from dataclasses import replace
+from collections import Counter, OrderedDict, defaultdict
+from collections.abc import Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 
 from services.categorizer import derive_dynamic_categories, sanitize_category
+from services.clustering import cluster_ids
+from services.feedback import FolderMemory
 from services.naming import clean_caption, filename_stem_from_caption, is_uncertain_caption
 from services.records import ManualEdit, ProcessedImage
+from services.semantic_categorizer import (
+    DEFAULT_CAPTION_WEIGHT,
+    DEFAULT_FOLDER_THRESHOLD,
+    derive_semantic_categories,
+)
 from services.similarity import group_by_similarity
 from utils.constants import (
+    FOLDER_STRATEGY_KEYWORD,
+    FOLDER_STRATEGY_SEMANTIC,
     MODE_RENAME_AND_SORT,
     MODE_RENAME_ONLY,
     STATUS_ERROR,
@@ -28,91 +39,274 @@ from utils.filenames import (
     sanitize_stem,
     split_name,
 )
-from utils.images import create_thumbnail_bytes, open_image_from_bytes, prepare_inference_image
+from utils.images import decode_for_inference, square_thumbnail_bytes
+
+
+# Images at least this similar (CLIP cosine) are treated as near-duplicates
+# (burst shots, re-saves, small edits): only one of them is captioned and the
+# others reuse its caption. BLIP is the slow model, so this skips most of the work
+# for burst-heavy uploads.
+DUPLICATE_CAPTION_THRESHOLD = 0.97
+DEFAULT_BATCH_SIZE = 8
+
+
+@dataclass(slots=True)
+class Upload:
+    filename: str
+    data: bytes
+    index: int = 0
+
+
+@dataclass(slots=True)
+class _Prepared:
+    record: ProcessedImage
+    image: Any | None = None
+    digest: str = ""
+
+
+class AnalysisCache:
+    """Remember model results by file content, so re-analyzing a photo is free."""
+
+    def __init__(self, max_entries: int = 5000) -> None:
+        self.max_entries = max_entries
+        self._entries: OrderedDict[str, tuple[str, np.ndarray | None, np.ndarray | None]] = OrderedDict()
+
+    def get(self, digest: str) -> tuple[str, np.ndarray | None, np.ndarray | None] | None:
+        entry = self._entries.get(digest)
+        if entry is not None:
+            self._entries.move_to_end(digest)
+        return entry
+
+    def put(self, digest: str, caption: str, embedding: np.ndarray | None, caption_embedding: np.ndarray | None) -> None:
+        self._entries[digest] = (caption, embedding, caption_embedding)
+        self._entries.move_to_end(digest)
+        while len(self._entries) > self.max_entries:
+            self._entries.popitem(last=False)
+
+    def __len__(self) -> int:
+        return len(self._entries)
 
 
 class ImageAnalyzer:
-    def __init__(self, caption_model: Any, embedding_model: Any) -> None:
+    def __init__(
+        self,
+        caption_model: Any,
+        embedding_model: Any,
+        cache: AnalysisCache | None = None,
+        batch_size: int = DEFAULT_BATCH_SIZE,
+        reuse_duplicate_captions: bool = True,
+        decode_workers: int = 4,
+    ) -> None:
         self.caption_model = caption_model
         self.embedding_model = embedding_model
+        self.cache = cache
+        self.batch_size = max(1, batch_size)
+        self.reuse_duplicate_captions = reuse_duplicate_captions
+        self.decode_workers = max(1, decode_workers)
+        self.stats: Counter[str] = Counter()
 
     def analyze_upload(self, filename: str, data: bytes, index: int = 0) -> ProcessedImage:
-        original_name = safe_original_filename(filename)
-        original_stem, original_extension = split_name(original_name)
-        extension = sanitize_extension(original_extension)
-        image_id = make_image_id(index, original_name, data)
-        thumbnail = create_thumbnail_bytes(data)
+        return self.analyze_many([Upload(filename, data, index)])[0]
 
-        base_record = ProcessedImage(
-            id=image_id,
-            original_name=original_name,
-            original_bytes=bytes(data),
-            extension=extension,
-            category=UNSORTED_FOLDER,
-            proposed_name=original_name,
-            final_name=original_name,
-            status=STATUS_UNSORTED,
-            thumbnail_bytes=thumbnail,
+    def analyze_many(self, uploads: Iterable[Upload]) -> list[ProcessedImage]:
+        results: list[ProcessedImage] = []
+        for chunk in self.iter_analyze(uploads):
+            results.extend(chunk)
+        return results
+
+    def iter_analyze(self, uploads: Iterable[Upload], chunk_size: int | None = None) -> Iterator[list[ProcessedImage]]:
+        """Analyze uploads in chunks, yielding each chunk's records as soon as it is done.
+
+        Per chunk: decode photos in parallel threads (straight to a small size),
+        embed them with CLIP in one batch, caption only one image per
+        near-duplicate group with BLIP in batches, then embed the captions.
+        """
+        uploads = list(uploads)
+        chunk_size = chunk_size or max(self.batch_size * 2, 16)
+        with ThreadPoolExecutor(max_workers=self.decode_workers) as pool:
+            for start in range(0, len(uploads), chunk_size):
+                chunk = uploads[start : start + chunk_size]
+                prepared = list(pool.map(_prepare_upload, chunk))
+                yield self._analyze_prepared(prepared)
+
+    def _analyze_prepared(self, prepared: list[_Prepared]) -> list[ProcessedImage]:
+        pending: list[tuple[int, _Prepared]] = []
+        finished: dict[int, ProcessedImage] = {}
+        for position, item in enumerate(prepared):
+            if item.image is None:
+                finished[position] = item.record
+                continue
+            cached = self.cache.get(item.digest) if self.cache else None
+            if cached is not None:
+                self.stats["cache_hits"] += 1
+                finished[position] = _finish_record(item.record, *cached)
+            else:
+                pending.append((position, item))
+
+        if pending:
+            images = [item.image for _position, item in pending]
+            embeddings = self._embed_images(images)
+            representatives = self._caption_representatives(embeddings, len(pending))
+            unique_positions = sorted(set(representatives))
+            captions_by_position: dict[int, str | Exception] = dict(
+                zip(unique_positions, self._caption_images([images[i] for i in unique_positions]), strict=True)
+            )
+            self.stats["captioned"] += len(unique_positions)
+            self.stats["captions_reused"] += len(pending) - len(unique_positions)
+
+            captions = [captions_by_position[representatives[i]] for i in range(len(pending))]
+            caption_embeddings = self._embed_captions(captions)
+            for (position, item), embedding, caption, caption_embedding in zip(
+                pending, embeddings, captions, caption_embeddings, strict=True
+            ):
+                if isinstance(caption, Exception):
+                    record = replace(item.record, status=STATUS_ERROR, status_detail=f"Caption model failed: {caption}")
+                else:
+                    record = _finish_record(item.record, caption, embedding, caption_embedding)
+                    if self.cache is not None:
+                        self.cache.put(item.digest, caption, embedding, caption_embedding)
+                finished[position] = record
+
+        return [finished[position] for position in range(len(prepared))]
+
+    def _embed_images(self, images: list[Any]) -> list[np.ndarray | None]:
+        if hasattr(self.embedding_model, "embed_images"):
+            try:
+                matrix = np.asarray(self.embedding_model.embed_images(images), dtype=np.float32)
+                return [row for row in matrix]
+            except Exception:  # pragma: no cover - fall back to one at a time below.
+                pass
+        results: list[np.ndarray | None] = []
+        for image in images:
+            try:
+                results.append(_call_embedding_model(self.embedding_model, image))
+            except Exception:  # pragma: no cover - real model failures are environment-specific.
+                results.append(None)
+        return results
+
+    def _caption_representatives(self, embeddings: list[np.ndarray | None], count: int) -> list[int]:
+        """Map each position to the position whose caption it uses."""
+        representatives = list(range(count))
+        if not self.reuse_duplicate_captions:
+            return representatives
+        keyed = [(str(position), embedding) for position, embedding in enumerate(embeddings) if embedding is not None]
+        for members in cluster_ids(keyed, DUPLICATE_CAPTION_THRESHOLD).values():
+            first = min(int(member) for member in members)
+            for member in members:
+                representatives[int(member)] = first
+        return representatives
+
+    def _caption_images(self, images: list[Any]) -> list[str | Exception]:
+        results: list[str | Exception] = []
+        for start in range(0, len(images), self.batch_size):
+            batch = images[start : start + self.batch_size]
+            if hasattr(self.caption_model, "caption_batch"):
+                try:
+                    results.extend(str(caption) for caption in self.caption_model.caption_batch(batch))
+                    continue
+                except Exception:  # pragma: no cover - fall back to one at a time below.
+                    pass
+            for image in batch:
+                try:
+                    results.append(_call_caption_model(self.caption_model, image))
+                except Exception as exc:  # pragma: no cover - real model failures are environment-specific.
+                    results.append(exc)
+        return results
+
+    def _embed_captions(self, captions: list[str | Exception]) -> list[np.ndarray | None]:
+        """CLIP text embeddings of the cleaned captions, used to sharpen folder clustering."""
+        texts = {
+            position: clean_caption(caption)
+            for position, caption in enumerate(captions)
+            if isinstance(caption, str) and not is_uncertain_caption(clean_caption(caption))
+        }
+        results: list[np.ndarray | None] = [None] * len(captions)
+        if not texts or not hasattr(self.embedding_model, "embed_texts"):
+            return results
+        unique_texts = list(dict.fromkeys(texts.values()))
+        try:
+            try:
+                matrix = self.embedding_model.embed_texts(unique_texts, use_cache=False)
+            except TypeError:
+                matrix = self.embedding_model.embed_texts(unique_texts)
+        except Exception:  # pragma: no cover - real model failures are environment-specific.
+            return results
+        by_text = {text: np.asarray(row, dtype=np.float32) for text, row in zip(unique_texts, matrix, strict=True)}
+        for position, text in texts.items():
+            results[position] = by_text[text]
+        return results
+
+
+def _prepare_upload(upload: Upload) -> _Prepared:
+    original_name = safe_original_filename(upload.filename)
+    original_stem, original_extension = split_name(original_name)
+    extension = sanitize_extension(original_extension)
+    data = bytes(upload.data)
+
+    base_record = ProcessedImage(
+        id=make_image_id(upload.index, original_name, data),
+        original_name=original_name,
+        original_bytes=data,
+        extension=extension,
+        category=UNSORTED_FOLDER,
+        proposed_name=original_name,
+        final_name=original_name,
+        status=STATUS_UNSORTED,
+    )
+
+    try:
+        image = decode_for_inference(data)
+    except ValueError as exc:
+        image = None
+        decode_error = str(exc)
+    else:
+        decode_error = ""
+    if image is not None:
+        base_record.thumbnail_bytes = square_thumbnail_bytes(image)
+
+    if extension.lower() not in SUPPORTED_EXTENSIONS:
+        return _Prepared(
+            replace(base_record, status=STATUS_ERROR, status_detail="Unsupported image extension; original bytes were preserved.")
         )
+    if image is None:
+        return _Prepared(replace(base_record, status=STATUS_ERROR, status_detail=decode_error))
+    return _Prepared(base_record, image, hashlib.sha1(data).hexdigest())
 
-        if extension.lower() not in SUPPORTED_EXTENSIONS:
-            return replace(
-                base_record,
-                status=STATUS_ERROR,
-                status_detail="Unsupported image extension; original bytes were preserved.",
-            )
 
-        try:
-            image = open_image_from_bytes(data)
-        except ValueError as exc:
-            return replace(
-                base_record,
-                status=STATUS_ERROR,
-                status_detail=str(exc),
-            )
-
-        inference_image = prepare_inference_image(image)
-
-        try:
-            caption = _call_caption_model(self.caption_model, inference_image)
-        except Exception as exc:  # pragma: no cover - real model failures are environment-specific.
-            return replace(
-                base_record,
-                status=STATUS_ERROR,
-                status_detail=f"Caption model failed: {exc}",
-            )
-
-        cleaned = clean_caption(caption)
-        if is_uncertain_caption(cleaned):
-            return replace(
-                base_record,
-                caption=caption,
-                clean_caption=cleaned,
-                status=STATUS_UNSORTED,
-                status_detail="Caption was too generic to rename confidently.",
-            )
-
-        embedding: np.ndarray | None = None
-        embedding_detail = ""
-        try:
-            embedding = _call_embedding_model(self.embedding_model, inference_image)
-        except Exception as exc:  # pragma: no cover - real model failures are environment-specific.
-            embedding_detail = f" Embedding unavailable: {exc}"
-
-        stem = filename_stem_from_caption(cleaned) or sanitize_stem(original_stem)
-        proposed_name = ensure_extension(stem, extension)
+def _finish_record(
+    base_record: ProcessedImage,
+    caption: str,
+    embedding: np.ndarray | None,
+    caption_embedding: np.ndarray | None,
+) -> ProcessedImage:
+    cleaned = clean_caption(caption)
+    if is_uncertain_caption(cleaned):
         return replace(
             base_record,
             caption=caption,
             clean_caption=cleaned,
             embedding=embedding,
-            category="",
-            proposed_name=proposed_name,
-            final_name=proposed_name,
-            status=STATUS_RECOGNIZED,
-            status_detail=f"Recognized from local BLIP caption.{embedding_detail}",
-            metadata={"category_source": "batch_dynamic"},
+            status=STATUS_UNSORTED,
+            status_detail="Caption was too generic to rename confidently.",
         )
+
+    embedding_detail = "" if embedding is not None else " Embedding unavailable."
+    original_stem = split_name(base_record.original_name)[0]
+    stem = filename_stem_from_caption(cleaned) or sanitize_stem(original_stem)
+    proposed_name = ensure_extension(stem, base_record.extension)
+    return replace(
+        base_record,
+        caption=caption,
+        clean_caption=cleaned,
+        embedding=embedding,
+        caption_embedding=caption_embedding,
+        category="",
+        proposed_name=proposed_name,
+        final_name=proposed_name,
+        status=STATUS_RECOGNIZED,
+        status_detail=f"Recognized from local BLIP caption.{embedding_detail}",
+        metadata={"category_source": "batch_dynamic"},
+    )
 
 
 def make_image_id(index: int, filename: str, data: bytes) -> str:
@@ -131,7 +325,20 @@ def build_output_plan(
     specificity: int = 45,
     similarity_threshold: float = 0.88,
     manual_edits: dict[str, ManualEdit | dict[str, Any]] | None = None,
+    folder_strategy: str = FOLDER_STRATEGY_SEMANTIC,
+    label_embedder: Any | None = None,
+    folder_memory: FolderMemory | None = None,
+    folder_threshold: float = DEFAULT_FOLDER_THRESHOLD,
+    caption_weight: float = DEFAULT_CAPTION_WEIGHT,
+    ambiguity_margin: float | None = None,
 ) -> list[ProcessedImage]:
+    """Plan the output name and folder of every image.
+
+    ``folder_strategy`` picks the folder sorter: ``"semantic"`` clusters CLIP
+    embeddings and names clusters with CLIP (using ``label_embedder`` and the
+    user's ``folder_memory`` when given); ``"keyword"`` is the original
+    caption-keyword sorter, kept as the evaluation baseline.
+    """
     manual_edits = manual_edits or {}
     recognized = [image for image in images if image.status == STATUS_RECOGNIZED]
 
@@ -150,7 +357,17 @@ def build_output_plan(
     for image in recognized:
         groups[similarity_groups.get(image.id, image.id)].append(image)
 
-    dynamic_categories = derive_dynamic_categories(recognized, similarity_groups)
+    if folder_strategy == FOLDER_STRATEGY_KEYWORD:
+        dynamic_categories = derive_dynamic_categories(recognized, similarity_groups)
+    else:
+        dynamic_categories = derive_semantic_categories(
+            recognized,
+            label_embedder=label_embedder,
+            folder_memory=folder_memory,
+            folder_threshold=folder_threshold,
+            caption_weight=caption_weight,
+            ambiguity_margin=ambiguity_margin,
+        )
 
     canonical_stem: dict[str, str] = {}
     group_position: dict[str, int] = {}
